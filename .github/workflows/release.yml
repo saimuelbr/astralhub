@@ -79,6 +79,33 @@ jobs:
           irm bun.sh/install.ps1 | iex
           "$env:USERPROFILE\.bun\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
 
+      - name: Locate resource compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidates = @()
+          foreach ($c in @("llvm-rc", "windres")) {
+            $cmd = Get-Command $c -ErrorAction SilentlyContinue
+            if ($cmd) { $candidates += $cmd.Source }
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vsInstall = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vsInstall) {
+              $rcExe = Get-ChildItem -Path $vsInstall -Recurse -Filter "rc.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "Windows Kits" } | Select-Object -First 1 -ExpandProperty FullName
+              if ($rcExe) { $candidates += $rcExe }
+            }
+          }
+          if ($candidates.Count -gt 0) {
+            "RC=$($candidates[0])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+            Write-Host "RC=$($candidates[0])"
+            $candidates | ForEach-Object { Write-Host " candidate: $_" }
+          } else {
+            Write-Host "::warning::no resource compiler found (llvm-rc/windres/rc); the exe will be built without the app icon"
+          }
+
       - name: System deps (Linux)
         if: runner.os == 'Linux'
         shell: bash

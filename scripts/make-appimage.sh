@@ -22,12 +22,41 @@ APPIMAGETOOL="${APPIMAGETOOL:-$ENV/bin/appimagetool}"
 APPDIR="$(mktemp -d /tmp/opencode/appdir.XXXXXX)"
 trap 'rm -rf "$APPDIR"' EXIT
 
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+mkdir -p "$APPDIR/usr/bin" \
+  "$APPDIR/usr/share/icons/hicolor/scalable/apps" \
+  "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 install -m 755 "$BIN" "$APPDIR/usr/bin/AstralHub"
 install -m 644 "$ROOT/packaging/astralhub.svg" \
   "$APPDIR/usr/share/icons/hicolor/scalable/apps/astralhub.svg"
 cp "$APPDIR/usr/share/icons/hicolor/scalable/apps/astralhub.svg" "$APPDIR/astralhub.svg"
-cp "$APPDIR/usr/share/icons/hicolor/scalable/apps/astralhub.svg" "$APPDIR/.DirIcon"
+
+# appimagetool wants a square 256x256 PNG icon (Icon=astralhub in the .desktop
+# file); a 1-bit or non-square PNG is rejected. render a proper RGBA icon at the
+# hicolor 256x256 path and at the top level, then let appimagetool derive .DirIcon.
+ICON_PNG="$APPDIR/usr/share/icons/hicolor/256x256/apps/astralhub.png"
+render_png() {
+  local out="$1"
+  if command -v convert >/dev/null 2>&1; then
+    convert -background none -density 512 "$ROOT/packaging/astralhub.svg" \
+      -resize 256x256 -gravity center -background none -extent 256x256 \
+      "PNG32:$out" 2>/dev/null && return 0
+  fi
+  if command -v magick >/dev/null 2>&1; then
+    magick -background none -density 512 "$ROOT/packaging/astralhub.svg" \
+      -resize 256x256 -gravity center -background none -extent 256x256 \
+      "PNG32:$out" 2>/dev/null && return 0
+  fi
+  if command -v rsvg-convert >/dev/null 2>&1; then
+    rsvg-convert -w 256 -h 256 -o "$out" "$ROOT/packaging/astralhub.svg" 2>/dev/null && return 0
+  fi
+  if command -v inkscape >/dev/null 2>&1; then
+    inkscape -w 256 -h 256 -o "$out" "$ROOT/packaging/astralhub.svg" 2>/dev/null && return 0
+  fi
+  return 1
+}
+if render_png "$ICON_PNG"; then
+  cp "$ICON_PNG" "$APPDIR/astralhub.png"
+fi
 chmod -R a+rX "$APPDIR"
 
 cat >"$APPDIR/AppRun" <<'EOF'

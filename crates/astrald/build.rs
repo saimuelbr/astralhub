@@ -15,23 +15,46 @@ fn main() {
     let rc = out.join("astral.rc");
     let res = out.join("astral.res");
 
-    // resource id 1 is the app icon.
-    let body = format!("1 ICON \"{}\"\n", icon.display());
+    // forward slashes keep the path safe inside the .rc string on every host.
+    let icon_path = icon.display().to_string().replace('\\', "/");
+    let body = format!("1 ICON \"{icon_path}\"\n");
     if std::fs::write(&rc, body).is_err() {
+        println!("cargo:warning=could not write astral.rc; building without an app icon");
         return;
     }
 
-    // env override, then llvm-rc or windres.
-    let compiler = std::env::var_os("RC")
-        .map(std::path::PathBuf::from)
-        .or_else(find_compiler);
-    let Some(compiler) = compiler else {
-        println!("cargo:warning=no resource compiler (llvm-rc/windres) found; building without an app icon");
+    // try RC override, then every candidate compiler, until one actually succeeds.
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(env) = std::env::var_os("RC") {
+        candidates.push(std::path::PathBuf::from(env));
+    }
+    candidates.extend(find_compilers());
+
+    if candidates.is_empty() {
+        println!(
+            "cargo:warning=no resource compiler (llvm-rc/windres) found; building without an app icon"
+        );
         return;
-    };
-    let name = compiler.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    }
+
+    for compiler in candidates {
+        if run_compiler(&compiler, &rc, &res) {
+            println!("cargo:warning=embedded app icon via {}", compiler.display());
+            println!("cargo:rustc-link-arg-bins={}", res.display());
+            return;
+        }
+    }
+    println!("cargo:warning=every resource compiler failed; building without an app icon");
+}
+
+fn run_compiler(compiler: &std::path::Path, rc: &std::path::Path, res: &std::path::Path) -> bool {
+    let name = compiler
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let status = if name.contains("windres") {
-        std::process::Command::new(&compiler)
+        std::process::Command::new(compiler)
             .args([
                 "--input",
                 &rc.display().to_string(),
@@ -41,34 +64,32 @@ fn main() {
             ])
             .status()
     } else {
-        std::process::Command::new(&compiler)
+        // llvm-rc and rc.exe share the /fo syntax.
+        std::process::Command::new(compiler)
             .args(["/fo", &res.display().to_string(), &rc.display().to_string()])
             .status()
     };
-    match status {
-        Ok(s) if s.success() => {
-            println!("cargo:rustc-link-arg-bins={}", res.display());
-        }
-        _ => {
-            println!("cargo:warning=resource compiler failed; building without an app icon");
-        }
-    }
+    matches!(status, Ok(status) if status.success()) && res.is_file()
 }
 
-fn find_compiler() -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        for name in ["llvm-rc", "windres", "rc"] {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-            // windows hosts append .exe
-            let candidate_exe = dir.join(format!("{}.exe", name));
-            if candidate_exe.is_file() {
-                return Some(candidate_exe);
+/// every candidate on PATH, in priority order: llvm-rc, windres, rc.
+fn find_compilers() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Some(path) = std::env::var_os("PATH") else {
+        return out;
+    };
+    for name in ["llvm-rc", "windres", "rc"] {
+        for dir in std::env::split_paths(&path) {
+            for candidate in [
+                dir.join(name),
+                dir.join(format!("{name}.exe")),
+                dir.join(format!("{name}.cmd")),
+            ] {
+                if candidate.is_file() && !out.contains(&candidate) {
+                    out.push(candidate);
+                }
             }
         }
     }
-    None
+    out
 }
