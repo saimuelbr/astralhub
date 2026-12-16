@@ -113,7 +113,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             libxkbcommon-dev libfontconfig1-dev libfreetype6-dev \
-            libwayland-dev pkg-config file fuse
+            libwayland-dev pkg-config file fuse \
+            librsvg2-bin imagemagick
           # make-appimage.sh writes its workdir here.
           sudo mkdir -p /tmp/opencode && sudo chmod 777 /tmp/opencode
 

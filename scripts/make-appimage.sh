@@ -30,32 +30,34 @@ install -m 644 "$ROOT/packaging/astralhub.svg" \
   "$APPDIR/usr/share/icons/hicolor/scalable/apps/astralhub.svg"
 cp "$APPDIR/usr/share/icons/hicolor/scalable/apps/astralhub.svg" "$APPDIR/astralhub.svg"
 
-# appimagetool wants a square 256x256 PNG icon (Icon=astralhub in the .desktop
-# file); a 1-bit or non-square PNG is rejected. render a proper RGBA icon at the
-# hicolor 256x256 path and at the top level, then let appimagetool derive .DirIcon.
+# appimagetool requires a PNG named after Icon=astralhub at the AppDir top level
+# (astralhub.png); it derives .DirIcon itself. several renderers are tried, in
+# order, so the build never depends on a single tool being installed.
+SRC_SVG="$ROOT/packaging/astralhub.svg"
 ICON_PNG="$APPDIR/usr/share/icons/hicolor/256x256/apps/astralhub.png"
+TOP_PNG="$APPDIR/astralhub.png"
+valid_png() { [ -s "$1" ] && head -c8 "$1" | od -An -tx1 | tr -d ' \n' | grep -q '^89504e470d0a1a0a$'; }
+
+# render to a large PNG first; padding to a square is done by imagemagick if present.
 render_png() {
   local out="$1"
-  if command -v convert >/dev/null 2>&1; then
-    convert -background none -density 512 "$ROOT/packaging/astralhub.svg" \
-      -resize 256x256 -gravity center -background none -extent 256x256 \
-      "PNG32:$out" 2>/dev/null && return 0
-  fi
-  if command -v magick >/dev/null 2>&1; then
-    magick -background none -density 512 "$ROOT/packaging/astralhub.svg" \
-      -resize 256x256 -gravity center -background none -extent 256x256 \
-      "PNG32:$out" 2>/dev/null && return 0
-  fi
   if command -v rsvg-convert >/dev/null 2>&1; then
-    rsvg-convert -w 256 -h 256 -o "$out" "$ROOT/packaging/astralhub.svg" 2>/dev/null && return 0
+    rsvg-convert -w 256 -h 256 -o "$out" "$SRC_SVG" 2>/dev/null && valid_png "$out" && return 0
   fi
+  for tool in convert magick; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      "$tool" -background none -density 512 "$SRC_SVG" \
+        -resize 256x256 -gravity center -background none -extent 256x256 \
+        "PNG32:$out" 2>/dev/null && valid_png "$out" && return 0
+    fi
+  done
   if command -v inkscape >/dev/null 2>&1; then
-    inkscape -w 256 -h 256 -o "$out" "$ROOT/packaging/astralhub.svg" 2>/dev/null && return 0
+    inkscape -w 256 -h 256 -o "$out" "$SRC_SVG" 2>/dev/null && valid_png "$out" && return 0
   fi
   return 1
 }
 if render_png "$ICON_PNG"; then
-  cp "$ICON_PNG" "$APPDIR/astralhub.png"
+  cp "$ICON_PNG" "$TOP_PNG"
 fi
 chmod -R a+rX "$APPDIR"
 
