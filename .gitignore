@@ -1,0 +1,60 @@
+# Rust
+/target/
+
+# release artifacts produced by scripts/build.sh / build.ps1
+/dist/
+scripts/build-private.sh
+
+# extracted AppImage tree
+/squashfs-root/
+
+# Local state, secrets and logs
+data/config.json
+data/*.bak-*
+data/*.backup-*
+data/backups/
+data/warp/
+data/*.ndjson
+data/browser/
+data/*.log
+data/logs/
+data/run/
+.env
+
+# Reference sources (SOURCE-PROJECTS) build caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Desktop/server runtime output
+*.log
+.DS_Store
+
+# Environment files and credentials
+.env.*
+!.env.example
+!.env.*.example
+**/.dev.vars
+**/.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Dependencies
+**/node_modules/
+
+# Rust build artifacts
+**/target/
+
+# JavaScript build artifacts
+**/dist/
+**/.turbo/
+**/coverage/
+
+# Local tooling state
+**/.wrangler/
+**/.cache/

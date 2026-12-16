@@ -1,0 +1,19 @@
+[package]
+name = "astral-providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+[dependencies]
+astral-core = { path = "../astral-core" }
+bytes.workspace = true
+http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+rand.workspace = true
+hex.workspace = true
+url.workspace = true
+thiserror.workspace = true
+[dev-dependencies]
+tokio.workspace = true

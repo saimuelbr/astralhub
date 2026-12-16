@@ -1,0 +1,27 @@
+{
+  "id": "chatcmpl-baseline",
+  "object": "chat.completion",
+  "created": 1700000000,
+  "model": "grok-code",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_a",
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "arguments": "{\"path\":\"README.md\"}"
+            }
+          }
+        ]
+      },
+      "logprobs": null,
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

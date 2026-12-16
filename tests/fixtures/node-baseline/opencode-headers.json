@@ -1,0 +1,14 @@
+{
+  "content-type": "application/json",
+  "accept": "*/*",
+  "User-Agent": "opencode/latest/2.1.1/cli",
+  "x-opencode-client": "cli",
+  "x-opencode-project": "0123456789abcdef0123456789abcdef01234567",
+  "x-opencode-parent-session-id": "ses_000000000fffAAAAAAAAAAAAAA",
+  "x-parent-session-id": "ses_000000000fffAAAAAAAAAAAAAA",
+  "x-opencode-session-id": "ses_000000000fffBBBBBBBBBBBBBB",
+  "X-Session-Id": "ses_000000000fffAAAAAAAAAAAAAA",
+  "x-session-affinity": "ses_000000000fffAAAAAAAAAAAAAA",
+  "x-opencode-session": "ses_000000000fffAAAAAAAAAAAAAA",
+  "authorization": "Bearer public"
+}

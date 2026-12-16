@@ -1,0 +1,68 @@
+// astral hub design tokens. every view reads from these globals.
+export global Palette {
+    out property <color> bg: #000000;
+    out property <color> panel: #08080a;
+    out property <color> panel-2: #0d0d10;
+    out property <color> line: #202024;
+    out property <color> line-soft: #16161a;
+    out property <color> hover: #2c2c32;
+    out property <color> text: #f7f7f8;
+    out property <color> muted: #9d9da6;
+    out property <color> faint: #61616b;
+    out property <color> accent: #ffffff;
+    // ~10% white, for selected-row fills (rrggbbaa).
+    out property <color> accent-soft: #ffffff1a;
+    out property <color> success: #6ee7b7;
+    out property <color> warning: #f0c674;
+    out property <color> danger: #f87171;
+    out property <color> info: #7dd3fc;
+    out property <color> violet: #c4b5fd;
+    out property <color> black: #000000;
+    out property <color> scrim: #000000b3;
+}
+
+export global Spacing {
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 20px;
+    out property <length> s6: 24px;
+    out property <length> s8: 32px;
+    out property <length> s10: 40px;
+    out property <length> sidebar: 208px;
+    out property <length> rail: 64px;
+    out property <length> topbar: 64px;
+    out property <length> page-max: 1400px;
+}
+
+export global Radius {
+    out property <length> sm: 9px;
+    out property <length> md: 14px;
+    out property <length> lg: 20px;
+    out property <length> pill: 999px;
+}
+
+export global Motion {
+    // every animated component reads these, so timing stays consistent.
+    out property <duration> fast: 110ms;
+    out property <duration> base: 170ms;
+    out property <duration> slow: 260ms;
+    out property <easing> out: ease-out;
+    out property <easing> in-out: ease-in-out;
+}
+
+export global Type {
+    out property <length> label: 10.5px;
+    out property <length> table: 12.5px;
+    out property <length> body: 14px;
+    out property <length> title: 19px;
+    out property <length> heading: 24px;
+    out property <length> display: 30px;
+    out property <length> mono: 12px;
+    out property <int> regular: 400;
+    out property <int> medium: 500;
+    out property <int> semibold: 600;
+    out property <string> sans: "Inter";
+    out property <string> mono-family: "JetBrains Mono";
+}

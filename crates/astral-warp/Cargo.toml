@@ -1,0 +1,34 @@
+[package]
+name = "astral-warp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+astral-core = { path = "../astral-core" }
+astral-egress = { path = "../astral-egress" }
+http.workspace = true
+http-body-util.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+futures-util.workspace = true
+url.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+boringtun = "0.7"
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
+quiche = { version = "0.28", default-features = false, features = ["boringssl-boring-crate"] }
+boring = "4"
+time = { version = "0.3", features = ["std"] }
+smoltcp = { version = "0.12", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+rand = { workspace = true }
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+tempfile = "3"

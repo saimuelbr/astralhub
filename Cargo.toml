@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/astral-core",
+  "crates/astral-store",
+  "crates/astral-egress",
+  "crates/astral-warp",
+  "crates/astral-runtime",
+  "crates/astral-providers",
+  "crates/astral-server",
+  "crates/astrald",
+  "crates/astral-desktop",
+  "crates/astral-installer",
+]
+default-members = [
+  "crates/astral-core",
+  "crates/astral-store",
+  "crates/astral-egress",
+  "crates/astral-warp",
+  "crates/astral-runtime",
+  "crates/astral-providers",
+  "crates/astral-server",
+  "crates/astrald",
+  "crates/astral-desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "process", "io-util"] }
+hyper = { version = "1", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "client-legacy", "http1", "http2"] }
+http-body-util = "0.1"
+http = "1"
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+thiserror = "2"
+anyhow = "1"
+rand = "0.9"
+hex = "0.4"
+url = "2"
+arc-swap = "1"
+futures-util = "0.3"
+sha2 = "0.10"
+clap = { version = "4", features = ["derive", "env"] }
+lean-ctx-proxy = "3.12"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

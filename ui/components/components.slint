@@ -1,0 +1,934 @@
+import { Palette, Spacing, Radius, Type, Motion } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct AccountItem {
+    id: string,
+    label: string,
+    provider: string,
+    provider_name: string,
+    enabled: bool,
+    route: string,
+    warp: string,
+    route-label: string,
+    weight: int,
+    concurrency: int,
+    requests: int,
+    failures: int,
+    state: string,
+    credential: bool,
+    base-url: string,
+    cooldown: string,
+    credits: string,
+}
+
+export struct RequestItem {
+    id: string,
+    time: string,
+    status: int,
+    provider: string,
+    account: string,
+    egress: string,
+    model: string,
+    latency: int,
+    first-byte: int,
+    tokens: string,
+    stream: bool,
+    ok: bool,
+}
+
+export struct WarpItem {
+    id: string,
+    label: string,
+    endpoint: string,
+    state: string,
+    health: string,
+    ip: string,
+    colo: string,
+    latency: int,
+    probe: string,
+    enabled: bool,
+}
+
+export struct ModelItem {
+    id: string,
+    name: string,
+    provider: string,
+    provider_name: string,
+    context: string,
+    output: string,
+    note: string,
+    free: bool,
+}
+
+export struct ConsoleItem {
+    id: int,
+    time: string,
+    level: string,
+    kind: string,
+    message: string,
+}
+
+export struct ComboItem {
+    name: string,
+    strategy: string,
+    // members joined with ", " for display.
+    models: string,
+    count: int,
+    // one line per member.
+    detail: string,
+    // combo totals.
+    context: string,
+    output: string,
+}
+
+// one catalog model in the combo picker.
+export struct ComboEntry {
+    id: string,
+    label: string,
+    provider: string,
+    context: string,
+    output: string,
+    selected: bool,
+}
+
+export struct NavEntry {
+    index: int,
+    label: string,
+    glyph: string,
+}
+
+export component StatusDot inherits Rectangle {
+    in property <color> tone: Palette.faint;
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: root.tone;
+}
+
+export component ProviderGlyph inherits Rectangle {
+    in property <string> provider;
+    width: 28px;
+    height: 28px;
+    border-radius: Radius.sm;
+    background: Palette.panel-2;
+    border-width: 1px;
+    border-color: root.provider == "opencode" ? Palette.info.transparentize(0.6) : root.provider == "tokenharbor" ? Palette.success.transparentize(0.6) : Palette.warning.transparentize(0.6);
+    property <string> code:
+        root.provider == "opencode" ? "OC"
+        : root.provider == "tokenharbor" ? "TH"
+        : root.provider == "nvidia" ? "NV"
+        : root.provider == "sandbase" ? "SB"
+        : root.provider == "tokenrouter" ? "TR"
+        : root.provider == "numes" ? "NU"
+        : root.provider == "ccode" ? "CC"
+        : "AI";
+    Text {
+        text: root.code;
+        color: root.provider == "opencode" ? Palette.info : root.provider == "tokenharbor" ? Palette.success : Palette.warning;
+        font-family: Type.mono-family;
+        font-size: 10px;
+        font-weight: Type.semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> label;
+    in property <int> tone: 0;
+    property <color> tone-color: root.tone == 1 ? Palette.success : root.tone == 2 ? Palette.warning : root.tone == 3 ? Palette.danger : root.tone == 4 ? Palette.info : Palette.muted;
+    height: 22px;
+    width: label-text.preferred-width + 18px;
+    border-radius: Radius.pill;
+    border-width: 1px;
+    border-color: root.tone == 0 ? Palette.line : root.tone-color.transparentize(0.65);
+    label-text := Text {
+        text: root.label;
+        color: root.tone == 0 ? Palette.muted : root.tone-color;
+        font-size: Type.label;
+        font-family: Type.mono-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component UiButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 36px;
+    width: max(76px, button-text.preferred-width + 28px);
+    border-radius: Radius.sm;
+    background: !root.enabled ? Palette.panel-2 : root.primary ? (touch.has-hover ? Palette.text : Palette.accent) : touch.has-hover ? Palette.hover : Palette.panel-2;
+    border-width: 1px;
+    border-color: !root.enabled ? Palette.line-soft : root.danger ? Palette.danger.transparentize(0.45) : root.primary ? Palette.accent : touch.has-hover ? Palette.muted : Palette.line;
+    opacity: root.enabled ? (touch.pressed ? 0.82 : 1.0) : 0.55;
+    animate background { duration: Motion.fast; easing: ease-out; }
+    animate border-color { duration: Motion.fast; easing: ease-out; }
+    animate opacity { duration: Motion.fast; easing: ease-out; }
+    button-text := Text {
+        text: root.label;
+        color: root.primary ? Palette.black : root.danger ? Palette.danger : Palette.text;
+        font-size: Type.body;
+        font-weight: Type.medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: Radius.sm;
+    background: touch.has-hover ? Palette.panel-2 : transparent;
+    border-width: 1px;
+    border-color: Palette.line;
+    opacity: root.enabled ? 1.0 : 0.45;
+    Image {
+        source: root.icon;
+        colorize: Palette.muted;
+        width: 18px;
+        height: 18px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active: false;
+    in property <bool> compact: false;
+    in property <int> badge: 0;
+    callback clicked();
+    height: 42px;
+    border-radius: Radius.sm;
+    background: root.active ? Palette.panel-2 : touch.has-hover ? Palette.panel : transparent;
+    animate background { duration: 120ms; }
+    Rectangle {
+        x: 0;
+        width: 2px;
+        height: 18px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1px;
+        background: Palette.accent;
+        visible: root.active;
+    }
+    Image {
+        x: root.compact ? (parent.width - self.width) / 2 : 16px;
+        y: (parent.height - self.height) / 2;
+        width: 17px;
+        height: 17px;
+        source: root.icon;
+        colorize: root.active ? Palette.text : touch.has-hover ? Palette.text : Palette.muted;
+        animate colorize { duration: 120ms; }
+    }
+    Text {
+        x: 44px;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        color: root.active ? Palette.text : Palette.muted;
+        font-size: Type.body;
+        font-weight: root.active ? Type.medium : Type.regular;
+        visible: !root.compact;
+    }
+    // unread notification badge.
+    if root.badge > 0 && !root.compact : Rectangle {
+        height: 18px;
+        width: Math.max(18px, count-text.preferred-width + 10px);
+        x: parent.width - self.width - 12px;
+        y: (parent.height - self.height) / 2;
+        border-radius: Radius.pill;
+        background: Palette.danger;
+        count-text := Text {
+            text: root.badge > 99 ? "99+" : "\{root.badge}";
+            color: Palette.black;
+            font-size: 9px;
+            font-weight: Type.semibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <int> page: 0;
+    in property <string> version: "0.1.0";
+    in property <bool> compact: false;
+    in property <int> unread: 0;
+    callback navigate(int);
+    width: root.compact ? Spacing.rail : 208px;
+    vertical-stretch: 1;
+    background: Palette.panel;
+    border-width: 1px;
+    border-color: Palette.line-soft;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 100%;
+        padding-top: 18px;
+        padding-bottom: 18px;
+        padding-left: root.compact ? 10px : 14px;
+        padding-right: root.compact ? 10px : 14px;
+        spacing: 2px;
+
+        // wordmark when expanded, mark when compact.
+        HorizontalLayout {
+            height: 76px;
+            alignment: center;
+            if root.compact : Image {
+                source: @image-url("../icons/astral.svg");
+                width: 45px;
+                height: 25px;
+                image-fit: contain;
+                colorize: Palette.accent;
+            }
+            if !root.compact : Text {
+                text: "Astral Hub";
+                color: Palette.text;
+                font-family: "Righteous";
+                font-size: 27px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle { height: 8px; }
+
+        NavItem { label: "Overview"; icon: @image-url("../icons/overview.svg"); active: root.page == 0; compact: root.compact; clicked => { root.navigate(0); } }
+        NavItem { label: "Accounts"; icon: @image-url("../icons/accounts.svg"); active: root.page == 1; compact: root.compact; clicked => { root.navigate(1); } }
+        NavItem { label: "Routing"; icon: @image-url("../icons/routing.svg"); active: root.page == 2; compact: root.compact; clicked => { root.navigate(2); } }
+        NavItem { label: "Models"; icon: @image-url("../icons/models.svg"); active: root.page == 3; compact: root.compact; clicked => { root.navigate(3); } }
+        NavItem { label: "Playground"; icon: @image-url("../icons/playground.svg"); active: root.page == 4; compact: root.compact; clicked => { root.navigate(4); } }
+        NavItem { label: "Combos"; icon: @image-url("../icons/combos.svg"); active: root.page == 9; compact: root.compact; clicked => { root.navigate(9); } }
+        NavItem { label: "Token"; icon: @image-url("../icons/token.svg"); active: root.page == 10; compact: root.compact; clicked => { root.navigate(10); } }
+        NavItem { label: "Requests"; icon: @image-url("../icons/requests.svg"); active: root.page == 5; compact: root.compact; clicked => { root.navigate(5); } }
+        NavItem { label: "Console"; icon: @image-url("../icons/console.svg"); active: root.page == 8; compact: root.compact; badge: root.unread; clicked => { root.navigate(8); } }
+        NavItem { label: "Settings"; icon: @image-url("../icons/settings.svg"); active: root.page == 6; compact: root.compact; clicked => { root.navigate(6); } }
+        NavItem { label: "Donate"; icon: @image-url("../icons/donate.svg"); active: root.page == 11; compact: root.compact; clicked => { root.navigate(11); } }
+        NavItem { label: "About"; icon: @image-url("../icons/about.svg"); active: root.page == 7; compact: root.compact; clicked => { root.navigate(7); } }
+
+        Rectangle { vertical-stretch: 1; }
+
+        if !root.compact : Rectangle { height: 1px; background: Palette.line-soft; }
+        if !root.compact : Rectangle { height: 8px; }
+        if !root.compact : Text { text: "v\{root.version}"; color: Palette.faint; font-size: 10px; font-family: Type.mono-family; }
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> show-refresh: true;
+    in property <int> unread: 0;
+    in property <bool> notifications-open: false;
+    callback refresh();
+    callback toggle-notifications();
+    height: 56px;
+    background: transparent;
+    HorizontalLayout {
+        padding-left: Spacing.s6;
+        padding-right: Spacing.s8;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        alignment: end;
+        HorizontalLayout {
+            spacing: Spacing.s4;
+            // bell with unread badge.
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: Radius.sm;
+                background: root.notifications-open ? Palette.panel-2 : bell-touch.has-hover ? Palette.hover : transparent;
+                border-width: 1px;
+                border-color: root.notifications-open ? Palette.muted : Palette.line;
+                Image {
+                    width: 17px;
+                    height: 17px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../icons/bell.svg");
+                    colorize: root.unread > 0 ? Palette.text : Palette.muted;
+                }
+                if root.unread > 0 : Rectangle {
+                    height: 7px;
+                    width: 7px;
+                    border-radius: 4px;
+                    x: parent.width - 11px;
+                    y: 7px;
+                    background: Palette.danger;
+                }
+                bell-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-notifications(); } }
+            }
+            UiButton { label: "Refresh"; visible: root.show-refresh; clicked => { root.refresh(); } }
+        }
+    }
+}
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> action: "";
+    in property <bool> show-action: false;
+    callback action-clicked();
+    height: self.preferred-height;
+    spacing: Spacing.s4;
+    VerticalLayout {
+        spacing: 6px;
+        horizontal-stretch: 1;
+        Text { text: root.title; color: Palette.text; font-size: Type.display; font-weight: Type.semibold; }
+        Text { text: root.subtitle; color: Palette.muted; font-size: Type.body; wrap: word-wrap; }
+    }
+    UiButton { label: root.action; visible: root.show-action; clicked => { root.action-clicked(); } }
+}
+
+export component SectionTitle inherits HorizontalLayout {
+    in property <string> title;
+    height: 24px;
+    Text { text: root.title; color: Palette.text; font-size: Type.title; font-weight: Type.medium; vertical-alignment: center; }
+}
+
+export component Card inherits Rectangle {
+    in property <length> pad: 20px;
+    background: Palette.panel;
+    border-width: 1px;
+    border-color: Palette.line;
+    border-radius: Radius.md;
+    animate background { duration: Motion.base; easing: ease-out; }
+    animate border-color { duration: Motion.base; easing: ease-out; }
+    VerticalLayout {
+        alignment: start;
+        padding: root.pad;
+        spacing: 12px;
+        @children
+    }
+}
+
+export component StatCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> hint;
+    in property <int> tone: 0;
+    min-height: 98px;
+    background: Palette.panel;
+    border-width: 1px;
+    border-color: Palette.line;
+    border-radius: Radius.md;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        HorizontalLayout {
+            Text { text: root.label; color: Palette.faint; font-size: Type.label; letter-spacing: 1.2px; horizontal-stretch: 1; }
+            StatusDot { tone: root.tone == 1 ? Palette.success : root.tone == 2 ? Palette.warning : root.tone == 3 ? Palette.danger : Palette.info; }
+        }
+        Text { text: root.value; color: root.tone == 1 ? Palette.success : root.tone == 2 ? Palette.warning : root.tone == 3 ? Palette.danger : Palette.text; font-size: 26px; font-weight: Type.semibold; }
+        Text { text: root.hint; color: Palette.muted; font-size: 11px; wrap: word-wrap; }
+    }
+}
+
+export component KeyValue inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> value;
+    in property <bool> mono: true;
+    height: 24px;
+    Text { text: root.key; color: Palette.faint; font-size: 11px; width: 112px; vertical-alignment: center; }
+    Text { text: root.value; color: Palette.muted; font-size: 11px; font-family: root.mono ? Type.mono-family : Type.sans; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+}
+
+export component EmptyState inherits VerticalLayout {
+    in property <string> title;
+    in property <string> body;
+    in property <string> action: "";
+    callback action-clicked();
+    alignment: center;
+    spacing: 10px;
+    padding: 40px;
+    Text { text: root.title; color: Palette.text; font-size: Type.title; horizontal-alignment: center; }
+    Text { text: root.body; color: Palette.muted; font-size: Type.body; horizontal-alignment: center; wrap: word-wrap; }
+    if root.action != "" : HorizontalLayout {
+        alignment: center;
+        UiButton { label: root.action; clicked => { root.action-clicked(); } }
+    }
+}
+
+export component SearchInput inherits Rectangle {
+    in property <string> placeholder: "Search…";
+    in-out property <string> text;
+    callback edited(string);
+    height: 38px;
+    border-radius: Radius.sm;
+    background: Palette.panel-2;
+    border-width: 1px;
+    border-color: input.has-focus ? Palette.hover : Palette.line;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; Image { source: @image-url("../icons/search.svg"); width: 14px; height: 14px; colorize: Palette.faint; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text: root.text;
+                color: Palette.text;
+                font-size: Type.body;
+                vertical-alignment: center;
+                edited => { root.text = self.text; root.edited(self.text); }
+            }
+            Text {
+                x: 1px;
+                y: 0;
+                height: parent.height;
+                text: root.placeholder;
+                color: Palette.faint;
+                font-size: Type.body;
+                visible: root.text == "" && !input.has-focus;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <bool> read-only: false;
+    callback edited(string);
+    spacing: 6px;
+    height: 58px;
+    Text { text: root.label; color: Palette.faint; font-size: Type.label; letter-spacing: 1.0px; }
+    Rectangle {
+        height: 38px;
+        border-radius: Radius.sm;
+        background: Palette.panel-2;
+        border-width: 1px;
+        border-color: input.has-focus ? Palette.hover : Palette.line;
+        input := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: root.value;
+            read-only: root.read-only;
+            color: root.read-only ? Palette.muted : Palette.text;
+            font-size: Type.body;
+            font-family: Type.mono-family;
+            vertical-alignment: center;
+            edited => { root.value = self.text; root.edited(self.text); }
+        }
+    }
+}
+
+export component AmountField inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <string> filter-hint: "";
+    callback edited(string);
+    spacing: 6px;
+    Text { text: root.label; color: Palette.faint; font-size: Type.label; letter-spacing: 1.0px; }
+    Rectangle {
+        height: 38px;
+        border-radius: Radius.sm;
+        background: Palette.panel-2;
+        border-width: 1px;
+        border-color: amount-input.has-focus ? Palette.hover : Palette.line;
+        Text { text: "R$"; x: 12px; color: Palette.muted; font-size: Type.body; vertical-alignment: center; }
+        amount-input := TextInput {
+            x: 40px;
+            width: parent.width - 52px;
+            height: parent.height;
+            text: root.value;
+            input-type: InputType.decimal;
+            single-line: true;
+            color: Palette.text;
+            font-size: Type.body;
+            font-family: Type.mono-family;
+            vertical-alignment: center;
+            edited => { root.value = self.text; root.edited(self.text); }
+        }
+    }
+    if root.filter-hint != "" : Text { text: root.filter-hint; color: Palette.faint; font-size: 10px; wrap: word-wrap; }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Palette.accent : Palette.panel-2;
+    border-width: 1px;
+    border-color: root.checked ? Palette.accent : Palette.line;
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        y: 3px;
+        x: root.checked ? parent.width - 19px : 3px;
+        border-radius: 8px;
+        background: root.checked ? Palette.black : Palette.muted;
+        animate x { duration: 140ms; easing: ease-out; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+component RouteChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback picked();
+    width: 44px;
+    height: 24px;
+    border-radius: 6px;
+    background: root.active ? Palette.accent : touch.has-hover ? Palette.hover : Palette.panel-2;
+    border-width: 1px;
+    border-color: root.active ? Palette.accent : touch.has-hover ? Palette.muted : Palette.line;
+    animate background { duration: 120ms; easing: ease-out; }
+    Text {
+        text: root.label;
+        color: root.active ? Palette.black : Palette.muted;
+        font-size: 8px;
+        font-weight: Type.medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+export component RoutePicker inherits HorizontalLayout {
+    in property <[WarpItem]> warps;
+    in property <string> selected: "auto";
+
+    callback changed(string);
+    spacing: 3px;
+    alignment: start;
+    RouteChip { label: "DIRECT"; active: root.selected == "direct"; picked => { root.changed("direct"); } }
+    for warp in root.warps : RouteChip {
+        label: warp.label == "" ? warp.id : warp.label;
+        active: root.selected == warp.id;
+        picked => { root.changed(warp.id); }
+    }
+    RouteChip { label: "AUTO"; active: root.selected == "auto"; picked => { root.changed("auto"); } }
+}
+
+component RouteOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback picked();
+    height: 30px;
+    horizontal-stretch: 1;
+    background: root.active ? Palette.panel-2 : touch.has-hover ? Palette.hover : transparent;
+    Text {
+        text: root.label;
+        color: root.active ? Palette.accent : Palette.text;
+        font-size: 10px;
+        font-family: Type.mono-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+export component RouteDropdown inherits Rectangle {
+    in property <[WarpItem]> warps;
+    in property <string> selected: "auto";
+    // formatted label for the active route.
+    in property <string> selected-label: "";
+    property <length> list-max-height: 240px;
+
+    callback changed(string);
+
+    property <string> current-label:
+        root.selected == "direct" ? "DIRECT"
+        : root.selected == "auto" ? "AUTO"
+        : root.selected-label == "" ? root.selected
+        : root.selected-label;
+
+    property <int> option-count: root.warps.length + 2;
+    property <length> list-height: 30px * root.option-count;
+    property <length> clamped-height: Math.min(root.list-height, root.list-max-height);
+
+    height: 28px;
+    width: Math.min(button-content.preferred-width + 18px, 220px);
+    border-radius: Radius.sm;
+    background: Palette.panel-2;
+    border-width: 1px;
+    border-color: Palette.line;
+    animate background { duration: 120ms; easing: ease-out; }
+
+    button-content := HorizontalLayout {
+        height: 100%;
+        width: button-content.preferred-width;
+        cross-axis-alignment: center;
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.current-label;
+            color: Palette.text;
+            font-size: 10px;
+            font-family: Type.mono-family;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Image {
+            source: @image-url("../icons/chevron-down.svg");
+            colorize: Palette.muted;
+            width: 12px;
+            height: 12px;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { popup.show(); } }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: 150px;
+        // explicit height, else the hit region collapses to the min-height.
+        height: root.clamped-height + 4px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.sm;
+            VerticalLayout {
+                padding: 2px;
+                ScrollView {
+                    height: 100%;
+                    VerticalLayout {
+                        spacing: 0px;
+                        RouteOption {
+                            label: "DIRECT";
+                            active: root.selected == "direct";
+                            picked => { root.changed("direct"); popup.close(); }
+                        }
+                        for warp in root.warps : RouteOption {
+                            label: warp.label == "" ? warp.id : warp.label;
+                            active: root.selected == warp.id;
+                            picked => { root.changed(warp.id); popup.close(); }
+                        }
+                        RouteOption {
+                            label: "AUTO";
+                            active: root.selected == "auto";
+                            picked => { root.changed("auto"); popup.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DropdownItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback picked();
+    height: 32px;
+    horizontal-stretch: 1;
+    background: root.active ? Palette.panel-2 : touch.has-hover ? Palette.hover : transparent;
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: root.label;
+        color: root.active ? Palette.accent : Palette.text;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: start;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+export component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected: 0;
+    in property <length> list-max-height: 260px;
+    callback chosen(int);
+
+    property <string> current-label: root.options.length > 0 ? root.options[Math.min(Math.max(root.selected, 0), root.options.length - 1)] : "—";
+    property <length> list-height: 32px * root.options.length;
+    property <length> clamped-height: Math.min(root.list-height, root.list-max-height);
+
+    height: 34px;
+    border-radius: Radius.sm;
+    background: Palette.panel-2;
+    border-width: 1px;
+    border-color: Palette.line;
+    animate background { duration: 120ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+        Text {
+            text: root.current-label;
+            color: Palette.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            horizontal-alignment: start;
+            overflow: elide;
+        }
+        Image {
+            source: @image-url("../icons/chevron-down.svg");
+            colorize: Palette.muted;
+            width: 13px;
+            height: 13px;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { popup.show(); } }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        // explicit height, else the hit region collapses to the min-height.
+        height: root.clamped-height + 4px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.sm;
+            VerticalLayout {
+                padding: 2px;
+                ScrollView {
+                    height: 100%;
+                    VerticalLayout {
+                        spacing: 0px;
+                        for opt[i] in root.options : DropdownItem {
+                            label: opt;
+                            active: i == root.selected;
+                            picked => { root.chosen(i); popup.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component RequestRows inherits VerticalLayout {
+    in property <[RequestItem]> rows;
+    in property <int> limit: 50;
+    in property <bool> compact: false;
+    private property <bool> wide: root.width > 680px && !root.compact;
+    Rectangle {
+        height: 30px;
+        background: Palette.panel-2;
+        border-width: 1px;
+        border-color: Palette.line-soft;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text { text: "TIME"; color: Palette.faint; font-size: 9px; width: 56px; vertical-alignment: center; }
+            Text { text: "STATUS"; color: Palette.faint; font-size: 9px; width: 66px; vertical-alignment: center; }
+            Text { text: "PROVIDER"; color: Palette.faint; font-size: 9px; width: 78px; vertical-alignment: center; visible: root.wide; }
+            Text { text: "ACCOUNT"; color: Palette.faint; font-size: 9px; width: 120px; vertical-alignment: center; visible: root.wide; }
+            Text { text: "MODEL"; color: Palette.faint; font-size: 9px; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { text: "EGRESS"; color: Palette.faint; font-size: 9px; width: 80px; vertical-alignment: center; visible: root.wide; }
+            Text { text: "LAT"; color: Palette.faint; font-size: 9px; width: 58px; horizontal-alignment: end; vertical-alignment: center; }
+            Text { text: "TOKENS"; color: Palette.faint; font-size: 9px; width: 68px; horizontal-alignment: end; vertical-alignment: center; visible: root.wide; }
+        }
+    }
+    // iterate exactly `limit` rows and index the model; a `for` over the full
+    // model still reserves space for hidden items inside a horizontal layout,
+    // which made the card grow with every request instead of staying bounded.
+    for i in root.limit : Rectangle {
+        height: i < root.rows.length ? 42px : 0px;
+        visible: i < root.rows.length;
+        background: Math.mod(i, 2) == 0 ? transparent : Palette.panel;
+        border-width: i < root.rows.length ? 1px : 0px;
+        border-color: Palette.line-soft;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text { text: root.rows[i].time; color: Palette.faint; font-size: Type.mono; font-family: Type.mono-family; width: 56px; vertical-alignment: center; }
+            HorizontalLayout {
+                width: 66px;
+                spacing: 6px;
+                alignment: start;
+                Text { text: "●"; color: root.rows[i].ok ? Palette.success : Palette.danger; font-size: 9px; vertical-alignment: center; }
+                Text { text: "\{root.rows[i].status}"; color: root.rows[i].ok ? Palette.muted : Palette.danger; font-size: Type.mono; font-family: Type.mono-family; vertical-alignment: center; }
+            }
+            Text { text: root.rows[i].provider; color: Palette.muted; font-size: 11px; width: 78px; vertical-alignment: center; visible: root.wide; }
+            Text { text: root.rows[i].account; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; width: 120px; vertical-alignment: center; visible: root.wide; overflow: elide; }
+            Text { text: root.rows[i].model; color: Palette.text; font-size: 11px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+            Text { text: root.rows[i].egress; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; width: 80px; vertical-alignment: center; visible: root.wide; overflow: elide; }
+            Text { text: "\{root.rows[i].latency}ms"; color: Palette.muted; font-size: Type.mono; font-family: Type.mono-family; width: 58px; horizontal-alignment: end; vertical-alignment: center; }
+            Text { text: root.rows[i].tokens; color: Palette.faint; font-size: 10px; font-family: Type.mono-family; width: 68px; horizontal-alignment: end; vertical-alignment: center; visible: root.wide; }
+        }
+    }
+    if root.rows.length == 0 : Rectangle {
+        height: 96px;
+        Text { text: "No requests yet"; color: Palette.faint; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+export component WarpCard inherits Rectangle {
+    in property <WarpItem> warp;
+    callback check();
+    callback rotate();
+    callback remove();
+    background: Palette.panel;
+    border-width: 1px;
+    border-color: Palette.line;
+    border-radius: Radius.md;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            StatusDot { tone: root.warp.state == "running" ? Palette.success : root.warp.enabled ? Palette.warning : Palette.faint; }
+            Text { text: root.warp.label; color: Palette.text; font-size: Type.body; font-weight: Type.medium; horizontal-stretch: 1; vertical-alignment: center; }
+            Badge { label: root.warp.health; tone: root.warp.health == "healthy" ? 1 : root.warp.health == "missing" ? 3 : 2; }
+        }
+        Text { text: root.warp.endpoint; color: Palette.muted; font-size: Type.mono; font-family: Type.mono-family; }
+        Rectangle { height: 1px; background: Palette.line-soft; }
+        KeyValue { key: "Public IP"; value: root.warp.ip == "" ? "—" : root.warp.ip; }
+        KeyValue { key: "Colo"; value: root.warp.colo == "" ? "—" : root.warp.colo; }
+        KeyValue { key: "Probe"; value: root.warp.probe == "" ? "waiting" : root.warp.probe; }
+        HorizontalLayout {
+            spacing: 8px;
+            UiButton { label: "Check"; clicked => { root.check(); } }
+            UiButton { label: "Rotate"; clicked => { root.rotate(); } }
+            UiButton { label: "Remove"; danger: true; clicked => { root.remove(); } }
+        }
+    }
+}
