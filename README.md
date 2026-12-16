@@ -20,6 +20,8 @@
 
 ---
 
+- Some Models: **DeepSeek V4.1 1214 Flash**, **Muse Ember 1.1**, **Ergo 1.0**, **GLM 5.3** and more.
+
 Astral Hub is a native AI gateway and desktop control panel. It routes requests from OpenAI-compatible clients to upstream providers, manages account pools with intelligent fallback and round-robin strategies, and enforces request-size limits through an adaptive payload guard.
 
 The runtime is Rust — HTTP, configuration, account pool, and WARP routing live in a single binary. The desktop is native Slint: no Electron, no WebView, no HTML/CSS/JS.
