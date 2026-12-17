@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "astral-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "astral-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "astral-egress"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astral-core",
  "bytes",
@@ -412,14 +412,14 @@ dependencies = [
 
 [[package]]
 name = "astral-installer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "slint",
 ]
 
 [[package]]
 name = "astral-providers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astral-core",
  "bytes",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "astral-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astral-core",
  "serde",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "astral-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astral-core",
  "astral-egress",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "astral-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "astral-core",
@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "astral-warp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astral-core",
  "astral-egress",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "astrald"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "astral-core",

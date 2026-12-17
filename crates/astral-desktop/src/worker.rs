@@ -97,6 +97,12 @@ pub enum Command {
     RefreshDonation,
     // lazy-load the public donation config (limits/presets/pix key).
     RefreshDonateConfig,
+    // user dismissed the update popup (persist the version) or opened its url.
+    DismissUpdate {
+        version: String,
+        open: bool,
+        url: String,
+    },
     // guarded poll tick; ignored when the generation is stale.
     PollDonation(u64),
     // delayed success card after a confirmation (3s), guarded by token.
@@ -123,6 +129,8 @@ pub enum AppEvent {
     },
     Login(LoginView),
     Donate(crate::model::DonateView),
+    /// a newer stable release is available; carries the info to show the popup.
+    Update(Box<crate::update::UpdateInfo>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -230,6 +238,16 @@ pub async fn run(
     };
     worker.refresh().await;
     worker.bootstrap_donate().await;
+    // background update check: never blocks startup, services, or ui.
+    {
+        let check_tx = tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            if let Some(info) = crate::update::check().await {
+                let _ = check_tx.send(AppEvent::Update(Box::new(info)));
+            }
+        });
+    }
     let sse_api = api.clone();
     tokio::spawn(async move { sse_loop(sse_api, cmd_tx).await });
 
@@ -416,6 +434,13 @@ impl Worker {
             Command::DonationSucceeded(token) => self.show_success(token),
             Command::RepairDonateStore => self.repair_donation(),
             Command::ClearDonation => self.close_donation(),
+            Command::DismissUpdate { version, open, url } => {
+                if open && crate::update::is_trusted_release_url(&url) {
+                    crate::update::open_and_dismiss(&url, &version);
+                } else {
+                    crate::update::dismiss(&version).await;
+                }
+            }
         }
     }
 

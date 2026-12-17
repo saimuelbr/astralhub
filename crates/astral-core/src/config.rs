@@ -790,6 +790,33 @@ impl HubConfig {
             .find(|item| item.id == self.gateway.default_warp_id)
     }
 
+    /// first free label for a provider: `base`, else `base 2`, `base 3`, ... so a
+    /// second account of the same kind never collides with an existing one.
+    pub fn unique_account_label(&self, provider: ProviderId, base: &str) -> String {
+        let base = base.trim();
+        let base = if base.is_empty() {
+            provider.as_str()
+        } else {
+            base
+        };
+        let taken = |candidate: &str| {
+            self.accounts.iter().any(|account| {
+                account.provider == provider && account.label.eq_ignore_ascii_case(candidate)
+            })
+        };
+        if !taken(base) {
+            return base.to_string();
+        }
+        let mut n = 2u32;
+        loop {
+            let candidate = format!("{base} {n}");
+            if !taken(&candidate) {
+                return candidate;
+            }
+            n = n.saturating_add(1);
+        }
+    }
+
     pub fn redacted(&self) -> Self {
         let mut clone = self.clone();
         clone.gateway.api_keys = clone
@@ -950,5 +977,81 @@ mod tests {
         // idempotent.
         config.ensure_defaults();
         assert_eq!(config.instances.len(), 2);
+    }
+
+    fn opencode_account(label: &str) -> Account {
+        Account {
+            id: label.to_string(),
+            provider: ProviderId::OpenCode,
+            label: label.to_string(),
+            credential: Secret::new("token"),
+            base_url: None,
+            source: None,
+            refresh_token: None,
+            expires_at: None,
+            org_id: None,
+            route: EgressRoute::Direct,
+            warp_id: None,
+            enabled: true,
+            auto_disabled: None,
+            rate_limited_until: None,
+            rate_limit_reason: None,
+            weight: 1,
+            concurrency: 2,
+            max_request_bytes: None,
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn unique_account_label_numbers_duplicates() {
+        let mut config = HubConfig::default();
+        assert_eq!(
+            config.unique_account_label(ProviderId::OpenCode, "OpenCode"),
+            "OpenCode"
+        );
+        config.accounts.push(opencode_account("OpenCode"));
+        assert_eq!(
+            config.unique_account_label(ProviderId::OpenCode, "OpenCode"),
+            "OpenCode 2"
+        );
+        config.accounts.push(opencode_account("OpenCode 2"));
+        assert_eq!(
+            config.unique_account_label(ProviderId::OpenCode, "OpenCode"),
+            "OpenCode 3"
+        );
+        // case-insensitive: an existing "opencode" blocks "OpenCode".
+        config.accounts.push(opencode_account("opencode 3"));
+        assert_eq!(
+            config.unique_account_label(ProviderId::OpenCode, "OpenCode"),
+            "OpenCode 4"
+        );
+    }
+
+    #[test]
+    fn unique_account_label_scoped_per_provider() {
+        // a tokenharbor account named "OpenCode" must not bump opencode's numbering.
+        let mut config = HubConfig::default();
+        let mut other = opencode_account("OpenCode");
+        other.provider = ProviderId::TokenHarbor;
+        config.accounts.push(other);
+        assert_eq!(
+            config.unique_account_label(ProviderId::OpenCode, "OpenCode"),
+            "OpenCode"
+        );
+        assert_eq!(
+            config.unique_account_label(ProviderId::TokenHarbor, "OpenCode"),
+            "OpenCode 2"
+        );
+    }
+
+    #[test]
+    fn unique_account_label_falls_back_to_provider_name() {
+        let config = HubConfig::default();
+        assert_eq!(
+            config.unique_account_label(ProviderId::Nvidia, "  "),
+            "nvidia"
+        );
     }
 }

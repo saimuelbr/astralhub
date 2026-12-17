@@ -103,17 +103,12 @@ pub async fn opencode_start(
     state: &Arc<AppState>,
     body: Value,
 ) -> Result<Value, (StatusCode, String)> {
-    let name = clean_label(body.get("name"), "OpenCode");
+    let requested = clean_label(body.get("name"), "OpenCode");
     let route = parse_route(body.get("route"));
     let config = state.config();
-    if config.accounts.iter().any(|account| {
-        account.provider == ProviderId::OpenCode && account.label.eq_ignore_ascii_case(&name)
-    }) {
-        return Err((
-            StatusCode::CONFLICT,
-            "an OpenCode account with this label already exists".to_string(),
-        ));
-    }
+    // opencode accounts are auto-numbered when the label collides, so a second
+    // sign-in never blocks on the first account's default name.
+    let name = config.unique_account_label(ProviderId::OpenCode, &requested);
 
     {
         let guard = state.logins.inner.lock().await;
@@ -486,10 +481,13 @@ async fn save_opencode(
                 account.updated_at = now_ms();
                 return Ok(());
             }
+            // re-check uniqueness at save time: another account may have been
+            // added while this login was pending.
+            let label = config.unique_account_label(ProviderId::OpenCode, &name);
             config.accounts.push(Account {
                 id: random_id(),
                 provider: ProviderId::OpenCode,
-                label: name,
+                label,
                 credential: Secret::new(access),
                 base_url: None,
                 source: Some("device".to_string()),

@@ -1,6 +1,6 @@
 import { Palette, Spacing, Radius, Type, Motion } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
-import { Sidebar, TopBar, UiButton, IconButton, Field, RoutePicker, Dropdown, Badge } from "components/components.slint";
+import { Sidebar, TopBar, UiButton, IconButton, Field, RoutePicker, Dropdown, Badge, UpdateAvailableDialog } from "components/components.slint";
 import { AccountItem, RequestItem, WarpItem, ModelItem, ConsoleItem, ComboItem, ComboEntry } from "components/components.slint";
 import { OverviewView, AccountsView, RoutingView, ModelsView, PlaygroundView, CombosView, TokenView, RequestsView, SettingsView, AboutView, ConsoleView, DonateView } from "views/views.slint";
 
@@ -58,7 +58,7 @@ export component App inherits Window {
     in property <bool> compact-sidebar: root.width < 1080px;
     in property <bool> compact-content: root.width < 960px;
 
-    in property <string> version: "0.1.0";
+    in property <string> version: "0.2.0";
     in property <string> requests-value: "—";
     in property <string> success-value: "—";
     in property <string> inflight-value: "0";
@@ -163,6 +163,13 @@ export component App inherits Window {
     in property <string> config-version: "2";
     in property <string> login-status: "";
 
+    in-out property <bool> update-open: false;
+    in property <string> update-current: "";
+    in property <string> update-latest: "";
+    in property <string> update-name: "";
+    in property <string> update-url: "";
+    in property <string> update-version: "";
+
     callback navigate(int);
     callback refresh();
     callback check-warps();
@@ -212,6 +219,7 @@ export component App inherits Window {
     callback donate-clear();
     callback donate-repair();
     callback donate-copy(string);
+    callback dismiss-update(bool, string, string);
 
     HorizontalLayout {
         x: 0;
@@ -733,6 +741,36 @@ export component App inherits Window {
                         root.create-open = false;
                     } }
                 }
+            }
+        }
+    }
+
+    if root.update-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #b3000000;
+        z: 20;
+
+        // click outside closes, matching the app's other dialogs.
+        TouchArea { clicked => {
+            root.update-open = false;
+            root.dismiss-update(false, root.update-url, root.update-version);
+        } }
+
+        UpdateAvailableDialog {
+            current-version: root.update-current;
+            latest-version: root.update-latest;
+            release-name: root.update-name;
+            width: Math.min(parent.width - 2 * Spacing.s6, 480px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            update-now => {
+                root.update-open = false;
+                root.dismiss-update(true, root.update-url, root.update-version);
+            }
+            dismiss => {
+                root.update-open = false;
+                root.dismiss-update(false, root.update-url, root.update-version);
             }
         }
     }

@@ -405,6 +405,12 @@ async fn create_account(state: Arc<AppState>, request: Request<Incoming>) -> Res
                     "account id already exists".to_string(),
                 ));
             }
+            let mut account = account;
+            // opencode accounts are auto-numbered when the label collides so a
+            // second account never blocks on the first account's default name.
+            if account.provider == ProviderId::OpenCode {
+                account.label = config.unique_account_label(account.provider, &account.label);
+            }
             config.accounts.push(account);
             Ok(())
         })

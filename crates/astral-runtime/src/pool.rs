@@ -124,11 +124,24 @@ impl Runtime {
         provider: ProviderId,
         wait: Duration,
     ) -> Result<AccountLease, PoolError> {
+        self.acquire_excluding(config, provider, wait, &[]).await
+    }
+
+    /// like `acquire`, but never leases an account whose id is in `exclude`. the
+    /// gateway uses this so a failed account is skipped for the rest of the request
+    /// even when the failure sets no cooldown (a quota window with no reset time).
+    pub async fn acquire_excluding(
+        self: &std::sync::Arc<Self>,
+        config: &HubConfig,
+        provider: ProviderId,
+        wait: Duration,
+        exclude: &[String],
+    ) -> Result<AccountLease, PoolError> {
         let deadline = Instant::now() + wait;
         loop {
             let notified = self.notify.notified();
             let now_ms = now();
-            match self.decide(config, provider, now_ms) {
+            match self.decide_excluding(config, provider, now_ms, exclude) {
                 Decision::Lease(account) => {
                     return Ok(AccountLease {
                         runtime: std::sync::Arc::clone(self),
@@ -154,7 +167,18 @@ impl Runtime {
         }
     }
 
+    #[cfg(test)]
     fn decide(&self, config: &HubConfig, provider: ProviderId, now_ms: i64) -> Decision {
+        self.decide_excluding(config, provider, now_ms, &[])
+    }
+
+    fn decide_excluding(
+        &self,
+        config: &HubConfig,
+        provider: ProviderId,
+        now_ms: i64,
+        exclude: &[String],
+    ) -> Decision {
         let provider_accounts: Vec<Account> = config
             .accounts
             .iter()
@@ -171,6 +195,9 @@ impl Runtime {
         let mut eligible = Vec::new();
         let mut next_wake = i64::MAX;
         for account in provider_accounts.iter().filter(|account| account.enabled) {
+            if exclude.iter().any(|id| id == &account.id) {
+                continue;
+            }
             let runtime = inner.ensure(&account.id).clone();
             let cooldown = runtime
                 .cooldown_until
@@ -185,13 +212,20 @@ impl Runtime {
             eligible.push(account.clone());
         }
         if eligible.is_empty() {
-            if provider_accounts.iter().all(|account| !account.enabled) {
+            let any_usable = provider_accounts
+                .iter()
+                .any(|account| account.enabled && !exclude.iter().any(|id| id == &account.id));
+            if !any_usable {
+                // every enabled account is excluded or disabled: fail fast instead
+                // of waiting out the deadline for an account that can never lease.
                 return Decision::NoAccount;
             }
             return Decision::Wait(next_wake);
         }
-        let round_robin =
-            config.providers.opencode.account_mode == astral_core::config::AccountMode::RoundRobin;
+        // per-provider strategy: each provider has its own account mode, so a
+        // round-robin setting on one never leaks into the others.
+        let round_robin = config.providers.get(provider).account_mode
+            == astral_core::config::AccountMode::RoundRobin;
         let selected = if round_robin {
             eligible.sort_by_key(|account| (account.created_at, account.id.clone()));
             let cursor = inner.cursors.entry(provider).or_insert(0);
@@ -520,5 +554,51 @@ mod tests {
         for id in [ProviderId::TokenHarbor, ProviderId::Nvidia] {
             assert!(matches!(decide(&runtime, &config, id), Decision::NoAccount));
         }
+    }
+
+    #[test]
+    fn excluded_account_is_skipped_for_the_next_in_order() {
+        // the gateway excludes a failed account for the rest of the request, so
+        // the pool leases the next account in order even with no cooldown set.
+        let runtime = std::sync::Arc::new(Runtime::new());
+        let config = config(vec![
+            account("a", ProviderId::OpenCode, true),
+            account("b", ProviderId::OpenCode, true),
+        ]);
+        let excluded = vec!["a".to_string()];
+        let decision = runtime.decide_excluding(&config, ProviderId::OpenCode, now(), &excluded);
+        assert!(matches!(decision, Decision::Lease(leased) if leased.id == "b"));
+    }
+
+    #[test]
+    fn all_accounts_excluded_fails_fast() {
+        let runtime = std::sync::Arc::new(Runtime::new());
+        let config = config(vec![
+            account("a", ProviderId::OpenCode, true),
+            account("b", ProviderId::OpenCode, true),
+        ]);
+        let excluded = vec!["a".to_string(), "b".to_string()];
+        assert!(matches!(
+            runtime.decide_excluding(&config, ProviderId::OpenCode, now(), &excluded),
+            Decision::NoAccount
+        ));
+    }
+
+    #[test]
+    fn per_provider_strategy_is_not_shared() {
+        // round-robin configured on opencode must not change tokenharbor's mode.
+        let runtime = std::sync::Arc::new(Runtime::new());
+        let mut config = config(vec![
+            account("t1", ProviderId::TokenHarbor, true),
+            account("t2", ProviderId::TokenHarbor, true),
+        ]);
+        config.providers.opencode.account_mode = astral_core::config::AccountMode::RoundRobin;
+        let first = runtime.decide_excluding(&config, ProviderId::TokenHarbor, now(), &[]);
+        let second = runtime.decide_excluding(&config, ProviderId::TokenHarbor, now(), &[]);
+        assert!(matches!(first, Decision::Lease(a) if a.id == "t1"));
+        assert!(
+            matches!(second, Decision::Lease(a) if a.id == "t1"),
+            "tokenharbor stays on fallback; opencode's round-robin must not leak"
+        );
     }
 }

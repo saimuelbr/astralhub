@@ -39,10 +39,7 @@ fn main() {
 
     for compiler in candidates {
         if run_compiler(&compiler, &rc, &res) {
-            println!(
-                "cargo:warning=embedded app icon via {}",
-                compiler.display()
-            );
+            println!("cargo:warning=embedded app icon via {}", compiler.display());
             println!("cargo:rustc-link-arg-bins={}", res.display());
             return;
         }

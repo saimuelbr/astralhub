@@ -5,6 +5,7 @@ mod donate;
 mod donate_flow;
 mod model;
 mod tray;
+mod update;
 mod worker;
 
 use anyhow::{Context, Result};
@@ -646,6 +647,16 @@ fn wire_callbacks(ui: &App, tx: tokio::sync::mpsc::UnboundedSender<Command>) {
             copy_to_clipboard(text.as_str());
         });
     }
+    {
+        let tx = send.clone();
+        ui.on_dismiss_update(move |open, url, version| {
+            let _ = tx.send(Command::DismissUpdate {
+                version: version.to_string(),
+                open,
+                url: url.to_string(),
+            });
+        });
+    }
 }
 
 fn begin_shutdown(root: std::path::PathBuf, quitting: Arc<AtomicBool>) {
@@ -827,6 +838,14 @@ fn apply(ui: &App, event: AppEvent) {
             ui.set_pg_error(error.into());
         }
         AppEvent::Donate(view) => apply_donate(ui, view),
+        AppEvent::Update(info) => {
+            ui.set_update_open(true);
+            ui.set_update_current(format!("v{}", info.current).into());
+            ui.set_update_latest(format!("v{}", info.latest).into());
+            ui.set_update_name(info.release_name.clone().unwrap_or_default().into());
+            ui.set_update_url(info.html_url.clone().into());
+            ui.set_update_version(info.latest.clone().into());
+        }
     }
 }
 

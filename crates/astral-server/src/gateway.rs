@@ -562,12 +562,24 @@ async fn dispatch(
     let mut learned_cap: Option<usize> = None;
     // the last real upstream 413, returned when further recovery cannot help.
     let mut last_413: Option<(StatusCode, String, Option<String>)> = None;
+    // accounts that already failed this request; acquire skips them so a failure
+    // with no cooldown still falls through to the next account in order.
+    let mut excluded: Vec<String> = Vec::new();
+    // last real upstream failure, returned when no account remains to try.
+    let mut last_failure: Option<(StatusCode, String, Option<String>, FailureClass)> = None;
 
     while attempt < max_attempts {
         attempt += 1;
-        let lease = match state.runtime.acquire(config, provider, ACCOUNT_WAIT).await {
+        let lease = match state
+            .runtime
+            .acquire_excluding(config, provider, ACCOUNT_WAIT, &excluded)
+            .await
+        {
             Ok(lease) => lease,
             Err(error) => {
+                if let Some((status, text, retry_after, class)) = last_failure.take() {
+                    return upstream_error_response(status, &text, retry_after.as_deref(), class);
+                }
                 // pool config refreshes late; suspension persisted mid-stream may not be visible yet.
                 let until = latest_cooldown(&state, config, provider);
                 if until > astral_runtime::rate_limit::now() {
@@ -834,6 +846,8 @@ async fn dispatch(
                     );
                     if retry {
                         drop(upstream);
+                        excluded.push(lease.id().to_string());
+                        last_failure = Some((status, text, retry_after, class));
                         continue;
                     }
                     return upstream_error_response(status, &text, retry_after.as_deref(), class);
@@ -864,6 +878,7 @@ async fn dispatch(
             }
             Err(error) => {
                 state.runtime.mark_failure(lease.id(), &error);
+                excluded.push(lease.id().to_string());
                 if !fell_back_direct
                     && can_fallback_direct
                     && matches!(selection, RouteSelection::Warp { .. })
@@ -1434,13 +1449,16 @@ fn retries_in_request(
         return false;
     }
     match class {
+        // a temporary throttle or 5xx retries on the next account; the failed
+        // account is excluded for this request and short-cooled.
         FailureClass::RateLimit | FailureClass::Transient => true,
+        // a free-allowance window or a named/named-less quota is an account
+        // failure: fall through to the next account in order.
+        FailureClass::FreeLimit { .. } | FailureClass::Quota => true,
         FailureClass::Auth => !all_cooling,
-        // a free-limit, quota or payload failure never retries the same account/payload.
-        FailureClass::FreeLimit { .. }
-        | FailureClass::Quota
-        | FailureClass::Payload
-        | FailureClass::Client => false,
+        // a payload failure never retries the same payload; a client/model error
+        // is not the account's fault and another account would fail identically.
+        FailureClass::Payload | FailureClass::Client => false,
     }
 }
 
@@ -2397,10 +2415,12 @@ mod tests {
     }
 
     #[test]
-    fn quota_never_retries_but_throttle_does() {
-        // an exhausted quota must fail fast within the request, never hammer the window.
-        assert!(!retries_in_request(FailureClass::Quota, 1, 3, false));
-        assert!(!retries_in_request(FailureClass::Quota, 1, 3, true));
+    fn quota_falls_through_to_the_next_account_but_throttle_retries() {
+        // an exhausted quota is an account failure: fall through to the next
+        // account in order instead of hammering the same exhausted window.
+        assert!(retries_in_request(FailureClass::Quota, 1, 3, false));
+        assert!(retries_in_request(FailureClass::Quota, 1, 3, true));
+        assert!(!retries_in_request(FailureClass::Quota, 3, 3, false));
         // a transient throttle or 5xx is absorbed while attempts remain.
         assert!(retries_in_request(FailureClass::RateLimit, 1, 3, false));
         assert!(retries_in_request(FailureClass::Transient, 1, 3, false));
@@ -2489,9 +2509,12 @@ mod tests {
     }
 
     #[test]
-    fn free_limit_never_retries_and_cools_as_429() {
+    fn free_limit_falls_through_to_the_next_account() {
+        // a free-allowance window is an account failure: try the next account
+        // in order (the failed one is excluded for this request) and surface 429.
         let class = FailureClass::FreeLimit { reset_at_ms: 0 };
-        assert!(!retries_in_request(class, 1, 3, false));
+        assert!(retries_in_request(class, 1, 3, false));
+        assert!(!retries_in_request(class, 3, 3, false));
         assert_eq!(class_status(class), 429);
     }
 
