@@ -1,0 +1,810 @@
+import { Palette, Spacing, Radius, Type, Motion } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Sidebar, TopBar, UiButton, IconButton, Field, RoutePicker, Dropdown, Badge, UpdateAvailableDialog } from "components/components.slint";
+import { AccountItem, RequestItem, WarpItem, ModelItem, ConsoleItem, ComboItem, ComboEntry, CustomEndpointItem } from "components/components.slint";
+import { OverviewView, AccountsView, RoutingView, ModelsView, PlaygroundView, CombosView, TokenView, RequestsView, SettingsView, AboutView, ConsoleView, DonateView } from "views/views.slint";
+
+export component AstralTray inherits SystemTrayIcon {
+    icon: @image-url("icons/astral.svg");
+    tooltip: "Your AI Gateway";
+    title: "Astral Hub";
+
+    callback show-requested();
+    callback refresh-requested();
+    callback start-requested();
+    callback stop-requested();
+    callback quit-requested();
+
+    clicked => { root.show-requested(); }
+
+    Menu {
+        MenuItem {
+            title: "Open Astral Hub";
+            activated => { root.show-requested(); }
+        }
+        MenuItem {
+            title: "Refresh";
+            activated => { root.refresh-requested(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Start gateway";
+            activated => { root.start-requested(); }
+        }
+        MenuItem {
+            title: "Stop gateway";
+            activated => { root.stop-requested(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit Astral Hub";
+            activated => { root.quit-requested(); }
+        }
+    }
+}
+
+export component App inherits Window {
+    title: "Astral Hub";
+    icon: @image-url("icons/astral.svg");
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    background: Palette.bg;
+
+    in property <int> page: 0;
+    // content fades in on navigation.
+    in-out property <bool> page-visible: true;
+    in property <bool> connected: false;
+    in property <bool> bridge-up: false;
+    in property <bool> compact-sidebar: root.width < 1080px;
+    in property <bool> compact-content: root.width < 960px;
+
+    in property <string> version: "0.4.0";
+    in property <string> requests-value: "—";
+    in property <string> success-value: "—";
+    in property <string> inflight-value: "0";
+    in property <string> p95-value: "—";
+    in property <string> uptime: "—";
+    in property <string> ram: "—";
+    in property <string> bridge: "—";
+    in property <string> bind: "127.0.0.1:4319";
+    in property <string> notice: "";
+
+    in-out property <bool> login-open: false;
+    in property <string> login-provider: "";
+    in property <string> login-title: "Sign in";
+    in property <string> login-message: "";
+    in property <string> login-url: "";
+    in property <string> login-code: "";
+    in property <bool> login-busy: false;
+    in property <bool> login-ok: false;
+    in-out property <bool> login-pulse: false;
+
+    in property <[AccountItem]> accounts: [];
+    in property <[RequestItem]> requests: [];
+    in property <[ConsoleItem]> console: [];
+    in property <[ConsoleItem]> notifications: [];
+    in property <int> console-unread: 0;
+    in-out property <bool> notifications-open: false;
+    in property <[WarpItem]> warps: [];
+    in property <[ModelItem]> models: [];
+    in property <[string]> model-names: [];
+    in property <[ComboItem]> combos: [];
+    // 0 = fallback, 1 = round-robin.
+    in property <[int]> provider-strategies: [];
+    // mirrored from the gateway config.
+    in property <bool> token-saver: true;
+    in property <bool> token-rea-patch: false;
+    in property <bool> token-prompt-patch: false;
+    in-out property <string> prompt-patch-text: "";
+    in-out property <bool> prompt-patch-dirty: false;
+    in property <[ComboEntry]> combo-catalog-full: [];
+    in property <[ComboEntry]> combo-catalog: [];
+    in property <[ComboEntry]> combo-selected: [];
+    in property <[string]> combo-selected-ids: [];
+    in-out property <string> combo-query: "";
+    in-out property <string> combo-name: "";
+    in-out property <bool> combo-round-robin: false;
+    in-out property <string> combo-original: "";
+    in-out property <bool> combo-detail-open: false;
+    in-out property <string> combo-detail-title: "";
+    in-out property <string> combo-detail-models: "";
+    in-out property <string> combo-detail-context: "";
+    in-out property <string> combo-detail-output: "";
+    in property <[string]> provider-names: [];
+    in property <[string]> provider-ids: [];
+    in property <int> model-index: 0;
+
+    in-out property <string> donate-amount: "25";
+    in-out property <string> donate-name: "";
+    in-out property <string> donate-message: "";
+    in property <string> donate-status: "";
+    in property <string> donate-copy-paste: "";
+    in property <image> donate-qr;
+    in property <bool> donate-paid: false;
+    in property <bool> donate-has-charge: false;
+    in property <bool> donate-success: false;
+    in property <bool> donate-blocked: false;
+    in property <string> donate-stats: "";
+    in property <[int]> donate-presets: [5, 10, 25, 50, 100];
+    in property <bool> donate-busy: false;
+    in property <bool> donate-enabled: false;
+
+    in-out property <bool> create-open: false;
+    in-out property <int> create-provider: 0;
+    in-out property <string> create-label: "";
+    in-out property <string> create-credential: "";
+    in-out property <string> create-route: "auto";
+    private property <string> create-provider-id: root.provider-ids.length > 0 ? root.provider-ids[Math.min(Math.max(root.create-provider, 0), root.provider-ids.length - 1)] : "opencode";
+    private property <string> create-provider-name: root.provider-names.length > 0 ? root.provider-names[Math.min(Math.max(root.create-provider, 0), root.provider-names.length - 1)] : "OpenCode";
+
+    in property <string> account-query: "";
+    in-out property <string> model-query: "";
+    in property <string> model-filter: "";
+    in property <bool> model-free-only: false;
+    in property <string> models-updated: "—";
+    in property <int> request-filter: 0;
+
+    in property <bool> pg-stream: true;
+    in property <float> pg-temperature: 0.7;
+    in property <bool> pg-running: false;
+    in property <string> pg-output: "";
+    in property <string> pg-meta: "not run";
+    in property <string> pg-error: "";
+    in property <[string]> pg-options: [];
+    in property <int> pg-index: 0;
+    in-out property <string> pg-query: "";
+
+    in-out property <string> setting-port: "4319";
+    in property <string> setting-default-route: "direct";
+    in property <string> setting-gateway-key: "";
+    in property <bool> setting-gateway-key-set: false;
+    in property <string> setting-default-warp: "warp-1";
+    in property <bool> setting-fallback: true;
+    in property <string> setting-max-attempts: "3";
+    in property <string> setting-max-body: "32";
+    in property <string> config-path: "data/config.json";
+    in property <string> config-version: "2";
+    in property <string> login-status: "";
+
+    // user-added openai-compatible endpoints and the add form.
+    in property <[CustomEndpointItem]> custom-providers: [];
+    in-out property <string> custom-id: "";
+    in-out property <string> custom-name: "";
+    in-out property <string> custom-base-url: "";
+    in-out property <string> custom-key: "";
+
+    in-out property <bool> update-open: false;
+    in property <string> update-current: "";
+    in property <string> update-latest: "";
+    in property <string> update-name: "";
+    in property <string> update-url: "";
+    in property <string> update-version: "";
+
+    callback navigate(int);
+    callback refresh();
+    callback check-warps();
+    callback rotate-warp(string);
+    callback rotate-all-warps();
+    callback console-clear();
+    callback console-read();
+    callback add-warp();
+    callback remove-warp(string);
+    callback toggle-account(string);
+    callback test-account(string);
+    callback create-account(string, string, string, string);
+    callback set-account-route(string, string);
+    callback set-account-strategy(string, bool);
+    callback rename-account(string, string);
+    callback delete-account(string);
+    callback account-filter(string);
+    callback model-filter-provider(string);
+    callback model-filter-free(bool);
+    callback model-search(string);
+    callback model-selected(string);
+    callback pg-search(string);
+    callback playground-stream(bool);
+    callback playground-temperature(float);
+    callback playground-send(string, string);
+    callback playground-cancel();
+    callback combo-search(string);
+    callback combo-toggle(string);
+    callback combo-save(string, bool, string);
+    callback combo-delete(string);
+    callback combo-edit(int);
+    callback combo-new();
+    callback combo-move(string, int);
+    callback requests-status(int);
+    callback requests-clear();
+    callback token-toggle-saver(bool);
+    callback token-toggle-rea(bool);
+    callback token-toggle-prompt-patch(bool);
+    callback token-save-prompt-patch(string);
+    callback settings-save(string, string, string, bool, string, string, string);
+    callback custom-add(string, string, string, string);
+    callback custom-remove(string);
+    callback clear-gateway-key();
+    callback export-config();
+    callback login-opencode();
+    callback sign-in(string);
+    callback cancel-login();
+    callback donate-create(string, string, string);
+    callback donate-refresh();
+    callback donate-clear();
+    callback donate-repair();
+    callback donate-copy(string);
+    callback dismiss-update(bool, string, string);
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        Sidebar {
+            page: root.page;
+            version: root.version;
+            compact: root.compact-sidebar;
+            unread: root.console-unread;
+            navigate(p) => {
+                if p != root.page {
+                    root.navigate(p);
+                }
+            }
+        }
+
+        VerticalLayout {
+            TopBar {
+                show-refresh: root.page != 0 && root.page != 3 && root.page != 7 && root.page != 8;
+                unread: root.console-unread;
+                notifications-open: root.notifications-open;
+                refresh => { root.refresh(); }
+                toggle-notifications => {
+                    root.notifications-open = !root.notifications-open;
+                    if root.notifications-open {
+                        root.console-read();
+                    }
+                }
+            }
+
+            if root.notice != "" : Rectangle {
+                height: 28px;
+                background: Palette.warning;
+                Text {
+                    text: root.notice;
+                    color: Palette.black;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    x: Spacing.s6;
+                    width: parent.width - 2 * Spacing.s6;
+                    overflow: elide;
+                }
+            }
+
+            ScrollView {
+                VerticalLayout {
+                    width: Math.min(parent.width, Spacing.page-max);
+                    // top-aligned, else a short page spreads the leftover space.
+                    alignment: start;
+                    x: (parent.width - self.width) / 2;
+                    padding: Spacing.s10;
+                    spacing: Spacing.s6;
+                    // fade + tiny rise on page change.
+                    opacity: root.page-visible ? 1.0 : 0.0;
+                    animate opacity { duration: Motion.slow; easing: ease-out; }
+
+                    if root.page == 0 : OverviewView {
+                        compact: root.compact-content;
+                        requests-value: root.requests-value;
+                        success-value: root.success-value;
+                        inflight-value: root.inflight-value;
+                        p95-value: root.p95-value;
+                        uptime: root.uptime;
+                        ram: root.ram;
+                        bind: root.bind;
+                        bridge: root.bridge;
+                        requests: root.requests;
+                        warps: root.warps;
+                        refresh => { root.refresh(); }
+                        open-playground => { root.navigate(4); }
+                        check-warps => { root.check-warps(); }
+                    }
+
+                    if root.page == 1 : AccountsView {
+                        compact: root.compact-content;
+                        accounts: root.accounts;
+                        warps: root.warps;
+                        provider-ids: root.provider-ids;
+                        provider-names: root.provider-names;
+                        provider-strategies: root.provider-strategies;
+                        strategy-changed(provider, round_robin) => { root.set-account-strategy(provider, round_robin); }
+                        query: root.account-query;
+                        filter(q) => { root.account-filter(q); }
+                        toggle-account(id) => { root.toggle-account(id); }
+                        test-account(id) => { root.test-account(id); }
+                        new-account => { root.create-open = true; }
+                        set-account-route(id, route) => { root.set-account-route(id, route); }
+                        rename-account(id, label) => { root.rename-account(id, label); }
+                        delete-account(id) => { root.delete-account(id); }
+                    }
+
+                    if root.page == 2 : RoutingView {
+                        warps: root.warps;
+                        check-warps => { root.check-warps(); }
+                        rotate-warp(id) => { root.rotate-warp(id); }
+                        rotate-all => { root.rotate-all-warps(); }
+                        add-warp => { root.add-warp(); }
+                        remove-warp(id) => { root.remove-warp(id); }
+                    }
+
+                    if root.page == 3 : ModelsView {
+                        models: root.models;
+                        provider-ids: root.provider-ids;
+                        provider-names: root.provider-names;
+                        filter: root.model-filter;
+                        free-only: root.model-free-only;
+                        query <=> root.model-query;
+                        updated: root.models-updated;
+                        filter-provider(f) => { root.model-filter-provider(f); }
+                        filter-free(v) => { root.model-filter-free(v); }
+                        search(q) => { root.model-search(q); }
+                        refresh => { root.refresh(); }
+                    }
+
+                    if root.page == 4 : PlaygroundView {
+                        model-options: root.pg-options;
+                        model-index: root.pg-index;
+                        query: root.pg-query;
+                        stream: root.pg-stream;
+                        temperature: root.pg-temperature;
+                        running: root.pg-running;
+                        output: root.pg-output;
+                        meta: root.pg-meta;
+                        error: root.pg-error;
+                        model-selected(value) => { root.model-selected(value); }
+                        search(q) => { root.pg-search(q); }
+                        stream-toggled(v) => { root.playground-stream(v); }
+                        temperature-changed(v) => { root.playground-temperature(v); }
+                        send(system, message) => { root.playground-send(system, message); }
+                        cancel => { root.playground-cancel(); }
+                    }
+
+                    if root.page == 5 : RequestsView {
+                        compact: root.compact-content;
+                        requests: root.requests;
+                        status-filter: root.request-filter;
+                        clear => { root.requests-clear(); }
+                        status(s) => { root.requests-status(s); }
+                    }
+
+                    if root.page == 6 : SettingsView {
+                        port: root.setting-port;
+                        default-route: root.setting-default-route;
+                        default-warp: root.setting-default-warp;
+                        fallback-direct: root.setting-fallback;
+                        max-attempts: root.setting-max-attempts;
+                        max-body-mb: root.setting-max-body;
+                        gateway-key: root.setting-gateway-key;
+                        gateway-key-set: root.setting-gateway-key-set;
+                        config-path: root.config-path;
+                        config-version: root.config-version;
+                        custom-providers: root.custom-providers;
+                        custom-id: root.custom-id;
+                        custom-name: root.custom-name;
+                        custom-base-url: root.custom-base-url;
+                        custom-key: root.custom-key;
+                        save(port, route, warp, fallback, attempts, body, gk) => { root.settings-save(port, route, warp, fallback, attempts, body, gk); }
+                        custom-add(id, name, url, key) => { root.custom-add(id, name, url, key); }
+                        custom-remove(id) => { root.custom-remove(id); }
+                        clear-gateway-key => { root.clear-gateway-key(); }
+                        export-config => { root.export-config(); }
+                    }
+
+                    if root.page == 7 : AboutView {
+                        version: root.version;
+                    }
+
+                    if root.page == 8 : ConsoleView {
+                        compact: root.compact-content;
+                        lines: root.console;
+                        clear => { root.console-clear(); }
+                    }
+
+                    if root.page == 9 : CombosView {
+                        combos: root.combos;
+                        catalog: root.combo-catalog;
+                        selected: root.combo-selected;
+                        name <=> root.combo-name;
+                        round-robin <=> root.combo-round-robin;
+                        original <=> root.combo-original;
+                        query <=> root.combo-query;
+                        search(q) => { root.combo-search(q); }
+                        toggle(id) => { root.combo-toggle(id); }
+                        save => { root.combo-save(root.combo-name, root.combo-round-robin, root.combo-original); }
+                        edit(i) => { root.combo-edit(i); }
+                        delete(name) => { root.combo-delete(name); }
+                        reset => { root.combo-new(); }
+                        move(id, delta) => { root.combo-move(id, delta); }
+                        open(i) => {
+                            if i >= 0 && i < root.combos.length {
+                                root.combo-detail-title = root.combos[i].name;
+                                root.combo-detail-models = root.combos[i].detail;
+                                root.combo-detail-context = root.combos[i].context;
+                                root.combo-detail-output = root.combos[i].output;
+                                root.combo-detail-open = true;
+                            }
+                        }
+                    }
+
+                    if root.page == 10 : TokenView {
+                        saver: root.token-saver;
+                        rea-patch: root.token-rea-patch;
+                        prompt-patch: root.token-prompt-patch;
+                        prompt-patch-text <=> root.prompt-patch-text;
+                        prompt-patch-dirty <=> root.prompt-patch-dirty;
+                        toggle-saver(v) => { root.token-toggle-saver(v); }
+                        toggle-rea(v) => { root.token-toggle-rea(v); }
+                        toggle-prompt-patch(v) => { root.token-toggle-prompt-patch(v); }
+                        save-prompt-patch(t) => { root.prompt-patch-dirty = false; root.token-save-prompt-patch(t); }
+                    }
+
+                    if root.page == 11 : DonateView {
+                        amount-text <=> root.donate-amount;
+                        name <=> root.donate-name;
+                        message <=> root.donate-message;
+                        status: root.donate-status;
+                        copy-paste: root.donate-copy-paste;
+                        qr: root.donate-qr;
+                        paid: root.donate-paid;
+                        has-charge: root.donate-has-charge;
+                        success: root.donate-success;
+                        blocked: root.donate-blocked;
+                        stats: root.donate-stats;
+                        presets: root.donate-presets;
+                        busy: root.donate-busy;
+                        enabled: root.donate-enabled;
+                        create(amount, name, message) => { root.donate-create(amount, name, message); }
+                        refresh => { root.donate-refresh(); }
+                        clear => { root.donate-clear(); }
+                        repair => { root.donate-repair(); }
+                        copy(text) => { root.donate-copy(text); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.notifications-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        z: 15;
+        background: transparent;
+
+        TouchArea { clicked => { root.notifications-open = false; } }
+
+        Rectangle {
+            width: 320px;
+            height: 380px;
+            x: parent.width - self.width - 24px;
+            y: 60px;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.md;
+            drop-shadow-color: #88000000;
+            drop-shadow-blur: 28px;
+            clip: true;
+
+            TouchArea { clicked => {} }
+
+            VerticalLayout {
+                padding: Spacing.s4;
+                spacing: Spacing.s3;
+                HorizontalLayout {
+                    Text { text: "Notifications"; color: Palette.text; font-size: Type.body; font-weight: Type.medium; horizontal-stretch: 1; vertical-alignment: center; }
+                    IconButton { icon: @image-url("icons/close.svg"); width: 28px; height: 28px; clicked => { root.notifications-open = false; } }
+                }
+                Rectangle { height: 1px; background: Palette.line-soft; }
+                if root.notifications.length == 0 : Text {
+                    text: "No notifications yet.";
+                    color: Palette.faint;
+                    font-size: 12px;
+                }
+                ScrollView {
+                    VerticalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        for n in root.notifications : VerticalLayout {
+                            spacing: 3px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text { text: n.level; color: n.level == "error" ? Palette.danger : Palette.warning; font-size: 10px; font-family: Type.mono-family; vertical-alignment: center; }
+                                Text { text: n.time; color: Palette.faint; font-size: 10px; font-family: Type.mono-family; vertical-alignment: center; }
+                            }
+                            Text { text: n.message; color: Palette.muted; font-size: 11px; wrap: word-wrap; }
+                        }
+                    }
+                }
+                UiButton {
+                    label: "Open console";
+                    clicked => { root.notifications-open = false; root.navigate(8); }
+                }
+            }
+        }
+    }
+
+    // combo detail overlay, outside the page layout.
+    if root.combo-detail-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        z: 16;
+        background: Palette.scrim;
+
+        TouchArea { clicked => { root.combo-detail-open = false; } }
+
+        Rectangle {
+            width: Math.min(parent.width - 2 * Spacing.s6, 560px);
+            height: Math.min(parent.height - 2 * Spacing.s6, self.preferred-height);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.lg;
+            drop-shadow-color: #66000000;
+            drop-shadow-blur: 36px;
+
+            TouchArea { clicked => {} }
+
+            VerticalLayout {
+                padding: Spacing.s6;
+                spacing: Spacing.s4;
+                HorizontalLayout {
+                    Text { text: root.combo-detail-title; color: Palette.text; font-size: Type.title; font-weight: Type.semibold; horizontal-stretch: 1; vertical-alignment: center; }
+                    IconButton { icon: @image-url("icons/close.svg"); width: 28px; height: 28px; clicked => { root.combo-detail-open = false; } }
+                }
+                HorizontalLayout {
+                    spacing: Spacing.s4;
+                    Badge { label: "context \{root.combo-detail-context}"; }
+                    Badge { label: "output \{root.combo-detail-output}"; }
+                }
+                Text { text: "Models"; color: Palette.faint; font-size: 9px; letter-spacing: 1.0px; }
+                Rectangle {
+                    height: Math.min(detail-text.preferred-height + 20px, 360px);
+                    border-radius: Radius.sm;
+                    background: Palette.panel-2;
+                    border-width: 1px;
+                    border-color: Palette.line;
+                    detail-text := Text {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        text: root.combo-detail-models;
+                        color: Palette.muted;
+                        font-size: 11px;
+                        font-family: Type.mono-family;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.login-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Palette.scrim;
+        z: 20;
+
+        TouchArea {
+            clicked => {
+                if root.login-busy {
+                    root.cancel-login();
+                }
+                root.login-open = false;
+            }
+        }
+
+        Rectangle {
+            width: Math.min(parent.width - 2 * Spacing.s6, 430px);
+            height: content.preferred-height + 2 * Spacing.s6;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.lg;
+            drop-shadow-color: #66000000;
+            drop-shadow-blur: 36px;
+
+            TouchArea { clicked => {} }
+
+            content := VerticalLayout {
+                padding: Spacing.s6;
+                spacing: Spacing.s4;
+                HorizontalLayout {
+                    spacing: Spacing.s3;
+                    Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 4px;
+                        background: root.login-ok ? Palette.success : root.login-busy ? Palette.accent : Palette.danger;
+                        opacity: root.login-busy ? (root.login-pulse ? 1 : 0.25) : 1;
+                        animate opacity { duration: 500ms; easing: ease-in-out; }
+                    }
+                    Text {
+                        text: root.login-title;
+                        color: Palette.text;
+                        font-size: Type.body;
+                        font-weight: Type.medium;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.login-busy ? "waiting" : root.login-ok ? "done" : "closed";
+                        color: Palette.faint;
+                        font-size: 9px;
+                        letter-spacing: 0.8px;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: root.login-message;
+                    color: Palette.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                if root.login-url != "" : Text {
+                    text: root.login-url;
+                    color: Palette.info;
+                    font-size: 10px;
+                    font-family: Type.mono-family;
+                    wrap: word-wrap;
+                }
+                if root.login-code != "" : Rectangle {
+                    height: 52px;
+                    background: Palette.panel-2;
+                    border-width: 1px;
+                    border-color: Palette.line;
+                    border-radius: Radius.sm;
+                    Text {
+                        text: root.login-code;
+                        color: Palette.text;
+                        font-size: 22px;
+                        font-weight: Type.medium;
+                        font-family: Type.mono-family;
+                        letter-spacing: 3px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Spacing.s3;
+                    alignment: end;
+                    UiButton {
+                        label: root.login-busy ? "Cancel" : "Close";
+                        clicked => {
+                            if root.login-busy {
+                                root.cancel-login();
+                            }
+                            root.login-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.create-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #b3000000;
+        z: 10;
+
+        TouchArea { clicked => { root.create-open = false; } }
+
+        Rectangle {
+            width: Math.min(parent.width - 2 * Spacing.s6, 560px);
+            height: dialog.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line;
+            border-radius: Radius.lg;
+            drop-shadow-color: #99000000;
+            drop-shadow-blur: 40px;
+            clip: true;
+
+            TouchArea { clicked => {} }
+
+            dialog := VerticalLayout {
+                padding: Spacing.s6;
+                spacing: Spacing.s4;
+
+                HorizontalLayout {
+                    spacing: Spacing.s3;
+                    Text { text: "New account"; color: Palette.text; font-size: Type.title; font-weight: Type.medium; horizontal-stretch: 1; vertical-alignment: center; }
+                    IconButton { icon: @image-url("icons/close.svg"); width: 30px; height: 30px; clicked => { root.create-open = false; } }
+                }
+
+                Rectangle { height: 1px; background: Palette.line-soft; }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "PROVIDER"; color: Palette.faint; font-size: Type.label; letter-spacing: 1.0px; }
+                    Dropdown {
+                        options: root.provider-names;
+                        selected: root.create-provider;
+                        chosen(idx) => { root.create-provider = idx; }
+                    }
+                }
+
+                if root.create-provider-id == "opencode" : VerticalLayout {
+                    spacing: Spacing.s3;
+                    Text { text: "Sign in with a browser, or paste a token below."; color: Palette.muted; font-size: 11px; wrap: word-wrap; }
+                    UiButton {
+                        label: "Sign in with OpenCode";
+                        clicked => { root.sign-in(root.create-provider-id); }
+                    }
+                }
+
+                Field { label: "LABEL"; value: root.create-label; edited(text) => { root.create-label = text; } }
+                Field { label: "API Key"; value: root.create-credential; edited(text) => { root.create-credential = text; } }
+
+                VerticalLayout {
+                    spacing: 5px;
+                    Text { text: "ROUTE"; color: Palette.faint; font-size: 9px; letter-spacing: 0.8px; }
+                    RoutePicker { warps: root.warps; selected: root.create-route; changed(value) => { root.create-route = value; } }
+                }
+
+                Rectangle { height: 1px; background: Palette.line-soft; }
+
+                HorizontalLayout {
+                    spacing: Spacing.s3;
+                    Text { text: "The credential stays only in the local config (0600)."; color: Palette.faint; font-size: 10px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                    UiButton { label: "Cancel"; clicked => { root.create-open = false; } }
+                    UiButton { label: "Create account"; primary: true; clicked => {
+                        root.create-account(root.create-provider-id, root.create-label, root.create-credential, root.create-route);
+                        root.create-open = false;
+                    } }
+                }
+            }
+        }
+    }
+
+    if root.update-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #b3000000;
+        z: 20;
+
+        // click outside closes, matching the app's other dialogs.
+        TouchArea { clicked => {
+            root.update-open = false;
+            root.dismiss-update(false, root.update-url, root.update-version);
+        } }
+
+        UpdateAvailableDialog {
+            current-version: root.update-current;
+            latest-version: root.update-latest;
+            release-name: root.update-name;
+            width: Math.min(parent.width - 2 * Spacing.s6, 480px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            update-now => {
+                root.update-open = false;
+                root.dismiss-update(true, root.update-url, root.update-version);
+            }
+            dismiss => {
+                root.update-open = false;
+                root.dismiss-update(false, root.update-url, root.update-version);
+            }
+        }
+    }
+
+    Timer {
+        interval: 600ms;
+        running: root.login-open && root.login-busy;
+        triggered => { root.login-pulse = !root.login-pulse; }
+    }
+
+}

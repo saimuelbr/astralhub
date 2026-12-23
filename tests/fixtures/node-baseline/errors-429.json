@@ -1,0 +1,14 @@
+{
+  "status": 429,
+  "headers": {
+    "retry-after": "17",
+    "x-ratelimit-reset": "1700000017"
+  },
+  "body": {
+    "error": {
+      "type": "rate_limit_exceeded",
+      "message": "Too many requests"
+    }
+  },
+  "note": "shape captured from the Node rate-limit parser; credentials and request ids removed"
+}

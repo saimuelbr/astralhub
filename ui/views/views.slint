@@ -1,0 +1,1369 @@
+import { Palette, Spacing, Radius, Type, Motion } from "../theme.slint";
+import { ComboBox, ScrollView, Slider } from "std-widgets.slint";
+import {
+    AccountItem, RequestItem, WarpItem, ModelItem, ConsoleItem, ComboItem, ComboEntry, CustomEndpointItem,
+    Badge, Card, Dropdown, EmptyState, Field, IconButton, KeyValue, PageHeader, ProviderGlyph,
+    RequestRows, RoutePicker, RouteDropdown, SearchInput, SectionTitle, StatCard, StatusDot, Toggle, UiButton, WarpCard,
+    AmountField
+} from "../components/components.slint";
+
+component RecentRequestsCard inherits Card {
+    in property <[RequestItem]> requests;
+    in property <bool> compact: false;
+    SectionTitle { title: "Recent requests"; }
+    RequestRows { rows: root.requests; limit: 8; compact: root.compact; }
+}
+
+component ActivityCard inherits Card {
+    in property <[RequestItem]> requests;
+    callback open-playground();
+    SectionTitle { title: "Activity"; }
+    if root.requests.length == 0 : EmptyState {
+        title: "No requests yet";
+        body: "Send a message in the Playground to exercise a provider, account and egress route.";
+        action: "Open Playground";
+        action-clicked => { root.open-playground(); }
+    }
+    // bound the loop to five rows; a `for` over the full model keeps the
+    // hidden rows in the layout and stretches the card with each request.
+    for i in 5 : HorizontalLayout {
+        height: i < root.requests.length ? 42px : 0px;
+        visible: i < root.requests.length;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            StatusDot { tone: root.requests[i].ok ? Palette.success : Palette.danger; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.requests[i].model; color: Palette.muted; font-size: 11px; overflow: elide; }
+            Text { text: "\{root.requests[i].provider} · \{root.requests[i].egress} · \{root.requests[i].time}"; color: Palette.faint; font-size: 9px; font-family: Type.mono-family; }
+        }
+    }
+}
+
+export component OverviewView inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <string> requests-value: "0";
+    in property <string> success-value: "—";
+    in property <string> inflight-value: "0";
+    in property <string> p95-value: "—";
+    in property <string> uptime: "—";
+    in property <string> ram: "—";
+    in property <string> bind: "127.0.0.1:4319";
+    in property <string> bridge: "stopped";
+    in property <[RequestItem]> requests;
+    in property <[WarpItem]> warps;
+    callback refresh();
+    callback open-playground();
+    callback check-warps();
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Overview";
+        subtitle: "Gateway, egress and traffic.";
+        action: "Refresh";
+        show-action: true;
+        action-clicked => { root.refresh(); }
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s4;
+        StatCard { width: (parent.width - 3 * Spacing.s4) / 4; label: "REQUESTS"; value: root.requests-value; hint: "since daemon start"; tone: 4; }
+        StatCard { width: (parent.width - 3 * Spacing.s4) / 4; label: "SUCCESS RATE"; value: root.success-value; hint: "2xx responses / total"; tone: 1; }
+        StatCard { width: (parent.width - 3 * Spacing.s4) / 4; label: "IN-FLIGHT"; value: root.inflight-value; hint: "active leases right now"; }
+        StatCard { width: (parent.width - 3 * Spacing.s4) / 4; label: "P95 LATENCY"; value: root.p95-value; hint: "last 500 requests"; tone: 2; }
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s4;
+        Card {
+            width: (parent.width - Spacing.s4) / 2;
+            SectionTitle { title: "System"; }
+            KeyValue { key: "Uptime"; value: root.uptime; }
+            KeyValue { key: "RAM"; value: root.ram; }
+            KeyValue { key: "Endpoint"; value: root.bind; }
+            KeyValue { key: "Bridge Bun"; value: root.bridge; }
+        }
+        Card {
+            width: (parent.width - Spacing.s4) / 2;
+            SectionTitle { title: "Egress"; }
+            for warp in root.warps : VerticalLayout {
+                spacing: 3px;
+                HorizontalLayout {
+                    height: 22px;
+                    spacing: 8px;
+                    StatusDot { tone: warp.state == "running" ? (warp.health == "healthy" ? Palette.success : Palette.warning) : Palette.danger; }
+                    Text { text: warp.label; color: Palette.text; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                    Text { text: warp.health; color: warp.health == "healthy" ? Palette.success : Palette.faint; font-size: 9px; vertical-alignment: center; }
+                }
+                Text {
+                    text: (warp.ip == "" ? warp.endpoint : warp.ip) + (warp.probe == "" ? "" : " · " + warp.probe);
+                    color: Palette.muted;
+                    font-size: 9px;
+                    font-family: Type.mono-family;
+                    overflow: elide;
+                }
+            }
+            if root.warps.length == 0 : Text { text: "No WARP configured"; color: Palette.faint; font-size: 11px; }
+            UiButton { label: "Check egress"; clicked => { root.check-warps(); } }
+        }
+    }
+
+    if !root.compact : HorizontalLayout {
+        spacing: Spacing.s4;
+        RecentRequestsCard { requests: root.requests; width: (parent.width - Spacing.s4) / 2; }
+        ActivityCard { requests: root.requests; open-playground => { root.open-playground(); } width: (parent.width - Spacing.s4) / 2; }
+    }
+    if root.compact : VerticalLayout {
+        spacing: Spacing.s4;
+        RecentRequestsCard { requests: root.requests; compact: true; }
+        ActivityCard { requests: root.requests; open-playground => { root.open-playground(); } }
+    }
+}
+
+export component AccountsView inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <[AccountItem]> accounts;
+    in property <[WarpItem]> warps;
+    in property <[string]> provider-ids;
+    in property <[string]> provider-names;
+    in property <[int]> provider-strategies;
+    in property <string> query: "";
+    in-out property <string> rename-id: "";
+    in-out property <string> rename-label: "";
+    callback filter(string);
+    callback toggle-account(string);
+    callback test-account(string);
+    callback new-account();
+    callback set-account-route(string, string);
+    callback rename-account(string, string);
+    callback delete-account(string);
+    callback strategy-changed(string, bool);
+    spacing: Spacing.s6;
+    private property <length> route-width: 140px;
+    private property <length> provider-width: root.compact ? 92px : 110px;
+    private property <length> actions-width: 170px;
+
+    PageHeader {
+        title: "Accounts";
+        subtitle: "Accounts, egress routes and credentials.";
+        action: "New account";
+        show-action: true;
+        action-clicked => { root.new-account(); }
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s3;
+        SearchInput { placeholder: "Search label, provider or ID…"; text: root.query; edited(text) => { root.filter(text); } horizontal-stretch: 1; }
+        Badge { label: "\{root.accounts.length} accounts"; }
+    }
+
+    Card {
+        vertical-stretch: 0;
+        VerticalLayout {
+            spacing: Spacing.s4;
+            Text { text: "ACCOUNT STRATEGY"; color: Palette.faint; font-size: Type.label; letter-spacing: 1.0px; }
+            for pid[i] in root.provider-ids : VerticalLayout {
+                spacing: Spacing.s2;
+                HorizontalLayout {
+                    spacing: Spacing.s3;
+                    Text { text: root.provider-names[i]; color: Palette.text; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Dropdown {
+                        width: 160px;
+                        options: ["Fallback", "Round-robin"];
+                        selected: root.provider-strategies[i];
+                        chosen(idx) => { root.strategy-changed(root.provider-ids[i], idx == 1); }
+                    }
+                }
+            }
+            Text {
+                text: "Fallback keeps one account until it is rate limited, then moves on. Round-robin sends each request to a different account.";
+                color: Palette.muted;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Card {
+        pad: 0;
+        Rectangle {
+            height: 32px;
+            background: Palette.panel-2;
+            border-width: 1px;
+            border-color: Palette.line-soft;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                Text { text: "PROVIDER"; color: Palette.faint; font-size: 9px; width: root.provider-width; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "ROUTE"; color: Palette.faint; font-size: 9px; width: root.route-width; vertical-alignment: center; }
+                if !root.compact : Text { text: "WEIGHT"; color: Palette.faint; font-size: 9px; width: 48px; horizontal-alignment: end; vertical-alignment: center; }
+                if !root.compact : Text { text: "CONC."; color: Palette.faint; font-size: 9px; width: 48px; horizontal-alignment: end; vertical-alignment: center; }
+                if !root.compact : Text { text: "REQ/FAIL"; color: Palette.faint; font-size: 9px; width: 82px; horizontal-alignment: end; vertical-alignment: center; }
+                Text { text: "ACTIONS"; color: Palette.faint; font-size: 9px; width: root.actions-width; horizontal-alignment: end; vertical-alignment: center; }
+            }
+        }
+        for account in root.accounts : Rectangle {
+            height: 52px;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line-soft;
+            if root.compact : HorizontalLayout {
+                height: 100%;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    width: root.provider-width;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        ProviderGlyph { provider: account.provider; }
+                        VerticalLayout { alignment: center; StatusDot { tone: account.enabled ? (account.state == "error" ? Palette.danger : Palette.success) : Palette.faint; } }
+                    }
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    height: 100%;
+                    spacing: 8px;
+                    if root.rename-id == account.id : VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        Rectangle {
+                            height: 26px;
+                            width: 100%;
+                            border-radius: Radius.sm;
+                            background: Palette.panel-2;
+                            border-width: 1px;
+                            border-color: Palette.hover;
+                            TextInput {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: root.rename-label;
+                                color: Palette.text;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                edited => { root.rename-label = self.text; }
+                                accepted => { root.rename-account(account.id, root.rename-label); root.rename-id = ""; }
+                            }
+                        }
+                    }
+                    if root.rename-id != account.id : VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        alignment: center;
+                        Text { text: account.label; color: account.enabled ? Palette.text : Palette.faint; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { text: account.cooldown == "" ? account.id : "\{account.id} · \{account.cooldown}"; color: account.cooldown == "" ? Palette.faint : Palette.warning; font-size: 9px; font-family: Type.mono-family; overflow: elide; }
+                    }
+                    if account.credits != "" : VerticalLayout { alignment: center; Badge { label: account.credits; tone: 4; } }
+                }
+                VerticalLayout {
+                    width: root.route-width;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    RouteDropdown {
+                        warps: root.warps;
+                        selected: account.route == "direct" ? "direct" : account.route == "warp" ? account.warp : "auto";
+                        selected-label: account.route-label;
+                        changed(value) => { root.set-account-route(account.id, value); }
+                    }
+                }
+                VerticalLayout {
+                    width: root.actions-width;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        VerticalLayout { alignment: center; Toggle { checked: account.enabled; toggled(v) => { root.toggle-account(account.id); } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; UiButton { label: "Test"; width: 56px; clicked => { root.test-account(account.id); } } }
+                        if root.rename-id == account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/check.svg"); width: 28px; height: 28px; clicked => { root.rename-account(account.id, root.rename-label); root.rename-id = ""; } } }
+                        if root.rename-id == account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/close.svg"); width: 28px; height: 28px; clicked => { root.rename-id = ""; } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/edit.svg"); width: 28px; height: 28px; clicked => { root.rename-id = account.id; root.rename-label = account.label; } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/trash.svg"); width: 28px; height: 28px; clicked => { root.delete-account(account.id); } } }
+                    }
+                }
+            }
+            if !root.compact : HorizontalLayout {
+                height: 100%;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    width: 110px;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        ProviderGlyph { provider: account.provider; }
+                        VerticalLayout { alignment: center; StatusDot { tone: account.enabled ? (account.state == "error" ? Palette.danger : Palette.success) : Palette.faint; } }
+                        Text { text: account.provider_name; color: Palette.muted; font-size: 10px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    }
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    height: 100%;
+                    spacing: 8px;
+                    if root.rename-id == account.id : VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        Rectangle {
+                            height: 26px;
+                            width: 100%;
+                            border-radius: Radius.sm;
+                            background: Palette.panel-2;
+                            border-width: 1px;
+                            border-color: Palette.hover;
+                            TextInput {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: root.rename-label;
+                                color: Palette.text;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                edited => { root.rename-label = self.text; }
+                                accepted => { root.rename-account(account.id, root.rename-label); root.rename-id = ""; }
+                            }
+                        }
+                    }
+                    if root.rename-id != account.id : VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        alignment: center;
+                        Text { text: account.label; color: account.enabled ? Palette.text : Palette.faint; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { text: account.cooldown == "" ? account.id : "\{account.id} · \{account.cooldown}"; color: account.cooldown == "" ? Palette.faint : Palette.warning; font-size: 9px; font-family: Type.mono-family; overflow: elide; }
+                    }
+                    if account.credits != "" : VerticalLayout { alignment: center; Badge { label: account.credits; tone: 4; } }
+                }
+                VerticalLayout {
+                    width: root.route-width;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    RouteDropdown {
+                        warps: root.warps;
+                        selected: account.route == "direct" ? "direct" : account.route == "warp" ? account.warp : "auto";
+                        selected-label: account.route-label;
+                        changed(value) => { root.set-account-route(account.id, value); }
+                    }
+                }
+                Text { text: "\{account.weight}"; color: Palette.muted; font-size: 11px; width: 48px; vertical-stretch: 1; horizontal-alignment: end; vertical-alignment: center; }
+                Text { text: "\{account.concurrency}"; color: Palette.muted; font-size: 11px; width: 48px; vertical-stretch: 1; horizontal-alignment: end; vertical-alignment: center; }
+                Text { text: "\{account.requests} / \{account.failures}"; color: account.failures > 0 ? Palette.warning : Palette.muted; font-size: 10px; font-family: Type.mono-family; width: 82px; vertical-stretch: 1; horizontal-alignment: end; vertical-alignment: center; }
+                VerticalLayout {
+                    width: root.actions-width;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        VerticalLayout { alignment: center; Toggle { checked: account.enabled; toggled(v) => { root.toggle-account(account.id); } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; UiButton { label: "Test"; width: 56px; clicked => { root.test-account(account.id); } } }
+                        if root.rename-id == account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/check.svg"); width: 28px; height: 28px; clicked => { root.rename-account(account.id, root.rename-label); root.rename-id = ""; } } }
+                        if root.rename-id == account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/close.svg"); width: 28px; height: 28px; clicked => { root.rename-id = ""; } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/edit.svg"); width: 28px; height: 28px; clicked => { root.rename-id = account.id; root.rename-label = account.label; } } }
+                        if root.rename-id != account.id : VerticalLayout { alignment: center; IconButton { icon: @image-url("../icons/trash.svg"); width: 28px; height: 28px; clicked => { root.delete-account(account.id); } } }
+                    }
+                }
+            }
+        }
+        if root.accounts.length == 0 : EmptyState {
+            title: "No accounts configured";
+            body: "Add a provider credential, or sign in with a browser from the new account dialog.";
+            action: "New account";
+            action-clicked => { root.new-account(); }
+        }
+    }
+}
+
+export component RoutingView inherits VerticalLayout {
+    in property <[WarpItem]> warps;
+    callback check-warps();
+    callback rotate-warp(string);
+    callback rotate-all();
+    callback add-warp();
+    callback remove-warp(string);
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Routing";
+        subtitle: "Egress routing and WARP instances. A warp route never falls back to direct.";
+        action: "Check all";
+        show-action: true;
+        action-clicked => { root.check-warps(); }
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s3;
+        alignment: start;
+        UiButton { label: "Rotate All"; primary: true; clicked => { root.rotate-all(); } }
+        UiButton { label: "Add WARP"; clicked => { root.add-warp(); } }
+    }
+
+    Card {
+        SectionTitle { title: "WARP instances"; }
+        if root.warps.length == 0 : EmptyState {
+            title: "No WARP configured";
+            body: "Add an isolated WARP instance to route egress through a distinct exit IP.";
+            action: "Add WARP";
+            action-clicked => { root.add-warp(); }
+        }
+        for warp[i] in root.warps : Rectangle {
+            height: 54px;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line-soft;
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                cross-axis-alignment: center;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    alignment: center;
+                    Text { text: warp.label; color: Palette.text; font-size: 12px; }
+                    Text { text: "\{warp.id} · \{warp.endpoint}"; color: Palette.muted; font-size: 9px; font-family: Type.mono-family; overflow: elide; }
+                }
+                Badge { label: warp.state; }
+                Badge { label: warp.health; }
+                Badge { label: warp.ip == "" ? "-" : warp.ip; }
+                Badge { label: "\{warp.latency}ms"; }
+                UiButton { label: "Rotate"; clicked => { root.rotate-warp(warp.id); } }
+                UiButton { label: "Remove"; clicked => { root.remove-warp(warp.id); } }
+            }
+        }
+    }
+}
+
+export component ModelsView inherits VerticalLayout {
+    in property <[ModelItem]> models;
+    in property <[string]> provider-ids: [];
+    in property <[string]> provider-names: [];
+    in property <string> filter: "";
+    in property <bool> free-only: false;
+    in-out property <string> query: "";
+    in property <string> updated: "—";
+    callback filter-provider(string);
+    callback filter-free(bool);
+    callback search(string);
+    callback refresh();
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Models";
+        subtitle: "Available models from every enabled provider. Filter by provider or free tier.";
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s3;
+        SearchInput { placeholder: "Search model…"; text: root.query; edited(t) => { root.query = t; root.search(t); } horizontal-stretch: 1; }
+        UiButton { label: "Refresh"; clicked => { root.refresh(); } }
+    }
+
+    VerticalLayout {
+        spacing: Spacing.s3;
+
+        // provider filters scroll horizontally so they never break the layout when compact.
+        ScrollView {
+            content-width: provider-row.preferred-width;
+            content-height: 40px;
+            height: 40px;
+            provider-row := HorizontalLayout {
+                spacing: Spacing.s3;
+                alignment: start;
+                UiButton { label: "All"; primary: root.filter == ""; clicked => { root.filter-provider(""); } }
+                for pid[i] in root.provider-ids : UiButton {
+                    label: i < root.provider-names.length ? root.provider-names[i] : pid;
+                    primary: root.filter == pid;
+                    clicked => { root.filter-provider(pid); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text { text: "Free"; color: Palette.faint; font-size: 10px; }
+            Toggle { checked: root.free-only; toggled(v) => { root.filter-free(v); } }
+        }
+    }
+
+    Card {
+        pad: 0;
+        if root.models.length == 0 : EmptyState {
+            title: "No models found";
+            body: "Adjust the filters or refresh the catalog.";
+        }
+        for model in root.models : Rectangle {
+            height: 44px;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line-soft;
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                cross-axis-alignment: center;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                ProviderGlyph { provider: model.provider; }
+                Text { text: model.name; color: Palette.text; font-size: 12px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                Text { text: model.provider_name; color: Palette.muted; font-size: 9px; font-family: Type.mono-family; width: 110px; vertical-alignment: center; overflow: elide; }
+                Text { text: model.context; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; width: 80px; horizontal-alignment: end; vertical-alignment: center; }
+                Text { text: model.output; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; width: 80px; horizontal-alignment: end; vertical-alignment: center; }
+                VerticalLayout {
+                    width: 76px;
+                    alignment: center;
+                    if model.free : Badge { label: "free"; tone: 1; }
+                }
+            }
+        }
+    }
+}
+
+export component PlaygroundView inherits VerticalLayout {
+    in property <[string]> model-options: [];
+    in property <int> model-index: 0;
+    in property <string> query: "";
+    in property <bool> stream: true;
+    in property <float> temperature: 0.7;
+    in property <bool> running: false;
+    in property <string> output: "";
+    in property <string> meta: "not run";
+    in property <string> error: "";
+    in-out property <string> system-prompt: "";
+    callback model-selected(string);
+    callback search(string);
+    callback stream-toggled(bool);
+    callback temperature-changed(float);
+    callback send(string, string);
+    callback cancel();
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Playground";
+        subtitle: "A real request through the gateway. Nothing blocks the UI thread.";
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s4;
+        Card {
+            horizontal-stretch: 4;
+            SectionTitle { title: "Request"; }
+            Text { text: "MODEL"; color: Palette.faint; font-size: 9px; letter-spacing: 1.0px; }
+            ComboBox {
+                height: 36px;
+                model: root.model-options;
+                current-index: root.model-index;
+                selected(value) => { root.model-selected(value); }
+            }
+            Field { label: "SYSTEM PROMPT (OPTIONAL)"; value: root.system-prompt; edited(t) => { root.system-prompt = t; } }
+            Text { text: "MESSAGE"; color: Palette.faint; font-size: 9px; letter-spacing: 1.0px; }
+            Rectangle {
+                height: 132px;
+                border-radius: Radius.sm;
+                background: Palette.panel-2;
+                border-width: 1px;
+                border-color: message-input.has-focus ? Palette.hover : Palette.line;
+                message-input := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: parent.height - 16px;
+                    text: "Explain in two sentences what Astral Hub is.";
+                    color: Palette.text;
+                    font-size: Type.body;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                Text { text: "STREAM"; color: Palette.faint; font-size: 9px; vertical-alignment: center; }
+                Toggle { checked: root.stream; toggled(v) => { root.stream-toggled(v); } }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "TEMP \{Math.round(root.temperature * 100) / 100}"; color: Palette.faint; font-size: 9px; font-family: Type.mono-family; vertical-alignment: center; }
+                Slider { width: 110px; minimum: 0; maximum: 1; value: root.temperature; changed(v) => { root.temperature-changed(v); } }
+            }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                UiButton {
+                    label: root.running ? "Cancel" : "Send";
+                    primary: !root.running;
+                    danger: root.running;
+                    clicked => { if root.running { root.cancel(); } else { root.send(root.system-prompt, message-input.text); } }
+                }
+                if root.error != "" : Badge { label: root.error; tone: 3; }
+            }
+        }
+        Card {
+            horizontal-stretch: 6;
+            SectionTitle { title: "Output"; }
+            Text { text: root.meta; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; wrap: word-wrap; }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 420px;
+                border-radius: Radius.sm;
+                background: Palette.panel-2;
+                border-width: 1px;
+                border-color: Palette.line;
+                TextInput {
+                    x: 12px;
+                    y: 10px;
+                    width: parent.width - 24px;
+                    height: parent.height - 20px;
+                    text: root.output;
+                    read-only: true;
+                    color: Palette.text;
+                    font-size: 12px;
+                    font-family: Type.mono-family;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+export component RequestsView inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <[RequestItem]> requests;
+    in property <int> status-filter: 0;
+    callback clear();
+    callback status(int);
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Requests";
+        subtitle: "Last 500 gateway events with account identity, egress and latency.";
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Spacing.s3;
+        Badge { label: "\{root.requests.length} rows"; }
+        HorizontalLayout {
+            spacing: Spacing.s3;
+            alignment: center;
+            UiButton { label: "All"; primary: root.status-filter == 0; clicked => { root.status(0); } }
+            UiButton { label: "2xx"; primary: root.status-filter == 1; clicked => { root.status(1); } }
+            UiButton { label: "Errors"; primary: root.status-filter == 2; clicked => { root.status(2); } }
+        }
+    }
+
+    RequestRows { rows: root.requests; limit: 200; compact: root.compact; }
+}
+
+export component SettingsView inherits VerticalLayout {
+    in-out property <string> port: "4319";
+    in-out property <string> default-route;
+    in-out property <string> default-warp;
+    in-out property <bool> fallback-direct: true;
+    in-out property <string> max-attempts: "3";
+    in-out property <string> max-body-mb: "32";
+    in-out property <string> gateway-key;
+    in property <bool> gateway-key-set: false;
+    in property <string> config-path;
+    in property <string> config-version: "2";
+    in property <[CustomEndpointItem]> custom-providers;
+    in-out property <string> custom-id: "";
+    in-out property <string> custom-name: "";
+    in-out property <string> custom-base-url: "";
+    in-out property <string> custom-key: "";
+    callback save(string, string, string, bool, string, string, string);
+    callback clear-gateway-key();
+    callback export-config();
+    callback custom-add(string, string, string, string);
+    callback custom-remove(string);
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Settings";
+        subtitle: "Gateway configuration, provider access, and local data.";
+        action: "Save";
+        show-action: true;
+        action-clicked => { root.save(root.port, root.default-route, root.default-warp, root.fallback-direct, root.max-attempts, root.max-body-mb, root.gateway-key); }
+    }
+
+    VerticalLayout {
+        spacing: Spacing.s6;
+
+        Card {
+            SectionTitle { title: "Gateway"; }
+            Field { label: "ENDPOINT"; value: root.port; edited(t) => { root.port = t; } }
+            Text { text: "Port of the local gateway. The daemon rebinds at runtime; the base address stays 127.0.0.1."; color: Palette.faint; font-size: 10px; wrap: word-wrap; }
+            Field { label: "DEFAULT ROUTE"; value: root.default-route; edited(t) => { root.default-route = t; } }
+            Field { label: "DEFAULT WARP"; value: root.default-warp; edited(t) => { root.default-warp = t; } }
+            Field { label: "MAX ATTEMPTS"; value: root.max-attempts; edited(t) => { root.max-attempts = t; } }
+            Field { label: "MAX BODY (MB)"; value: root.max-body-mb; edited(t) => { root.max-body-mb = t; } }
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "Fallback to direct"; color: Palette.muted; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; }
+                Toggle { checked: root.fallback-direct; toggled(v) => { root.fallback-direct = v; } }
+            }
+            Text { text: "Fallback only applies when route=auto. Explicit warp routes never fall back."; color: Palette.faint; font-size: 10px; wrap: word-wrap; }
+        }
+
+        Card {
+            SectionTitle { title: "Custom endpoints"; }
+            Text { text: "Add any OpenAI-compatible endpoint. Each one has its own base URL, key and model list, and can be used in combos."; color: Palette.muted; font-size: 11px; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Spacing.s3;
+                    Field { label: "ID"; value: root.custom-id; edited(t) => { root.custom-id = t; } }
+                    Field { label: "BASE URL"; value: root.custom-base-url; edited(t) => { root.custom-base-url = t; } }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Spacing.s3;
+                    Field { label: "NAME"; value: root.custom-name; edited(t) => { root.custom-name = t; } }
+                    Field { label: "API KEY"; value: root.custom-key; edited(t) => { root.custom-key = t; } }
+                }
+            }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                Text { text: "ID is the route slug: /custom/<id>/v1, and <id>/<model> in combos."; color: Palette.faint; font-size: 10px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                UiButton {
+                    label: "Add endpoint";
+                    primary: true;
+                    clicked => {
+                        root.custom-add(root.custom-id, root.custom-name, root.custom-base-url, root.custom-key);
+                        root.custom-id = "";
+                        root.custom-name = "";
+                        root.custom-base-url = "";
+                        root.custom-key = "";
+                    }
+                }
+            }
+            if root.custom-providers.length > 0 : Rectangle { height: 1px; background: Palette.line-soft; }
+            for item in root.custom-providers : Rectangle {
+                height: 44px;
+                border-radius: Radius.sm;
+                background: Palette.panel-2;
+                HorizontalLayout {
+                    // center every row item vertically, glyph and badge included.
+                    cross-axis-alignment: center;
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    spacing: Spacing.s3;
+                    ProviderGlyph { provider: "custom"; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+                        Text { text: item.name; color: Palette.text; font-size: 12px; overflow: elide; }
+                        Text { text: item.id + "  ·  " + item.base_url; color: Palette.muted; font-size: 10px; font-family: Type.mono-family; overflow: elide; }
+                    }
+                    Badge { label: item.models == 1 ? "1 model" : "\{item.models} models"; }
+                    UiButton { label: "Remove"; danger: true; clicked => { root.custom-remove(item.id); } }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Spacing.s4;
+            Card {
+                horizontal-stretch: 1;
+                SectionTitle { title: "Gateway endpoints"; }
+                KeyValue { key: "/v1"; value: "all providers"; }
+                KeyValue { key: "/combos/v1"; value: "model combos"; }
+                KeyValue { key: "/opencode/v1"; value: "OpenCode only"; }
+                KeyValue { key: "/tokenharbor/v1"; value: "Token Harbor only"; }
+                KeyValue { key: "/nvidia/v1"; value: "NVIDIA NIM only"; }
+                KeyValue { key: "/sandbase/v1"; value: "SandBase only"; }
+                KeyValue { key: "/tokenrouter/v1"; value: "TokenRouter only"; }
+                KeyValue { key: "/ccode/v1"; value: "CCode only"; }
+                KeyValue { key: "/custom/<slug>/v1"; value: "one custom endpoint"; }
+                Text { text: "Clients send Authorization: Bearer <hub key> to any of these routes."; color: Palette.faint; font-size: 10px; wrap: word-wrap; }
+            }
+            Card {
+                horizontal-stretch: 1;
+                SectionTitle { title: "Access"; }
+                Text { text: "Astral Hub API Key"; color: Palette.text; font-size: 13px; font-weight: Type.medium; }
+                Text { text: "One key authenticates every local gateway endpoint. It is not a provider credential."; color: Palette.muted; font-size: 11px; wrap: word-wrap; }
+                Field { label: "HUB API KEY"; value: root.gateway-key; edited(t) => { root.gateway-key = t; } }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.gateway-key-set ? "A gateway key is configured." : "No gateway key configured. Local loopback access is allowed without one.";
+                        color: root.gateway-key-set ? Palette.success : Palette.faint;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    UiButton { label: "Clear"; clicked => { root.clear-gateway-key(); } }
+                }
+            }
+        }
+    }
+}
+
+export component AboutView inherits VerticalLayout {
+    in property <string> version: "0.4.0";
+    spacing: Spacing.s6;
+    alignment: start;
+
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: 340px;
+            spacing: Spacing.s5;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("../icons/astral.svg");
+                    width: 230px;
+                    height: 128px;
+                    image-fit: contain;
+                    colorize: Palette.accent;
+                }
+            }
+            Text { text: "Astral Hub"; color: Palette.text; font-family: "Righteous"; font-size: 34px; horizontal-alignment: center; }
+            Text { text: "version \{root.version}"; color: Palette.muted; font-size: Type.body; horizontal-alignment: center; }
+            Rectangle { height: 1px; width: 100%; background: Palette.line; }
+            Text { text: "author: saimuelbr"; color: Palette.faint; font-size: 12px; font-family: Type.mono-family; horizontal-alignment: center; }
+            Text { text: "stack: Rust · Slint"; color: Palette.faint; font-size: 12px; font-family: Type.mono-family; horizontal-alignment: center; }
+            Text { text: "license: PolyForm Noncommercial 1.0.0"; color: Palette.faint; font-size: 12px; font-family: Type.mono-family; horizontal-alignment: center; }
+        }
+    }
+}
+
+export component ConsoleView inherits VerticalLayout {
+    in property <[ConsoleItem]> lines;
+    in property <bool> compact: false;
+    callback clear();
+    spacing: Spacing.s4;
+
+    PageHeader {
+        title: "Console";
+        subtitle: "Live event log: requests, account changes, cooldowns and WARP rotations.";
+    }
+
+    Rectangle {
+        background: Palette.panel;
+        border-width: 1px;
+        border-color: Palette.line;
+        border-radius: Radius.md;
+        clip: true;
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 5px;
+            alignment: start;
+
+            if root.lines.length == 0 : Rectangle {
+                height: 120px;
+                Text {
+                    text: "No console events yet.";
+                    color: Palette.faint;
+                    font-size: 12px;
+                    font-family: Type.mono-family;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // fixed-width columns with a centered cross axis keep every message on
+            // the same baseline, whatever the provider embedded in the text.
+            for line in root.lines : HorizontalLayout {
+                height: 20px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Text {
+                    text: line.time;
+                    color: Palette.faint;
+                    font-size: 10px;
+                    font-family: Type.mono-family;
+                    width: 62px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: line.level;
+                    color: line.level == "error" ? Palette.danger : line.level == "warn" ? Palette.warning : Palette.info;
+                    font-size: 10px;
+                    font-family: Type.mono-family;
+                    width: 46px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: line.message;
+                    color: line.level == "error" ? Palette.danger : line.level == "warn" ? Palette.warning : Palette.muted;
+                    font-size: 11px;
+                    font-family: Type.mono-family;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component CombosView inherits VerticalLayout {
+    in property <[ComboItem]> combos;
+    in property <[ComboEntry]> catalog;
+    in property <[ComboEntry]> selected;
+    in-out property <string> name: "";
+    in-out property <bool> round-robin: false;
+    in-out property <string> original: "";
+    in-out property <string> query: "";
+    callback search(string);
+    callback toggle(string);
+    callback save();
+    callback edit(int);
+    callback delete(string);
+    callback reset();
+    callback move(string, int);
+    callback open(int);
+    spacing: Spacing.s6;
+
+    PageHeader {
+        title: "Combos";
+        subtitle: "Named fallback chains. Request the combo name on /v1/chat/completions; list them at /combos/v1.";
+        action: "New combo";
+        show-action: true;
+        action-clicked => { root.reset(); }
+    }
+
+    HorizontalLayout {
+        spacing: Spacing.s4;
+
+        Card {
+            horizontal-stretch: 4;
+            SectionTitle { title: root.original == "" ? "New combo" : "Edit \{root.original}"; }
+            Field { label: "NAME"; value: root.name; edited(t) => { root.name = t; } }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                Text { text: "ROUND-ROBIN"; color: Palette.faint; font-size: 9px; vertical-alignment: center; }
+                Toggle { checked: root.round-robin; toggled(v) => { root.round-robin = v; } }
+                Text {
+                    text: root.round-robin ? "next request starts at the next member" : "members tried in order";
+                    color: Palette.faint;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+            }
+            Text { text: "Selected models (\{root.selected.length})"; color: Palette.faint; font-size: 9px; letter-spacing: 1.0px; }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 120px;
+                max-height: 220px;
+                border-radius: Radius.sm;
+                background: Palette.panel-2;
+                border-width: 1px;
+                border-color: Palette.line;
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 1px;
+                        for entry in root.selected : Rectangle {
+                            height: 44px;
+                            border-radius: Radius.sm;
+                            background: Palette.accent-soft;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 1px;
+                                    alignment: center;
+                                    Text { text: entry.label; color: Palette.text; font-size: 11px; overflow: elide; }
+                                    Text {
+                                        text: entry.provider + "  ·  ctx " + entry.context + "  ·  out " + entry.output;
+                                        color: Palette.muted;
+                                        font-size: 9px;
+                                        font-family: Type.mono-family;
+                                        overflow: elide;
+                                    }
+                                }
+                                IconButton { icon: @image-url("../icons/chevron-up.svg"); width: 28px; height: 28px; clicked => { root.move(entry.id, -1); } }
+                                IconButton { icon: @image-url("../icons/chevron-down.svg"); width: 28px; height: 28px; clicked => { root.move(entry.id, 1); } }
+                            }
+                        }
+                        if root.selected.length == 0 : Text {
+                            text: "No models selected. Pick from the catalog on the right.";
+                            color: Palette.faint;
+                            font-size: 11px;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Spacing.s3;
+                UiButton { label: root.original == "" ? "Create" : "Save"; primary: true; clicked => { root.save(); } }
+                UiButton { label: "Cancel"; clicked => { root.reset(); } }
+            }
+        }
+
+        Card {
+            horizontal-stretch: 6;
+            vertical-stretch: 1;
+            SectionTitle { title: "Add from catalog"; }
+            SearchInput { placeholder: "Search model…"; text: root.query; edited(t) => { root.search(t); } }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 300px;
+                border-radius: Radius.sm;
+                background: Palette.panel-2;
+                border-width: 1px;
+                border-color: Palette.line;
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 1px;
+                        for entry in root.catalog : Rectangle {
+                            height: 34px;
+                            background: entry.selected ? Palette.accent-soft : entry-touch.has-hover ? Palette.hover : transparent;
+                            border-radius: Radius.sm;
+                            entry-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(entry.id); } }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                Text {
+                                    text: entry.selected ? "●" : "○";
+                                    color: entry.selected ? Palette.accent : Palette.faint;
+                                    font-size: 14px;
+                                    width: 18px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                Text { text: entry.label; color: Palette.text; font-size: 11px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                Text { text: entry.provider; color: Palette.muted; font-size: 9px; font-family: Type.mono-family; vertical-alignment: center; width: 90px; }
+                                Text { text: entry.context; color: Palette.muted; font-size: 9px; font-family: Type.mono-family; vertical-alignment: center; width: 70px; horizontal-alignment: end; }
+                                Text { text: entry.output; color: Palette.muted; font-size: 9px; font-family: Type.mono-family; vertical-alignment: center; width: 60px; horizontal-alignment: end; }
+                            }
+                        }
+                        if root.catalog.length == 0 : Text {
+                            text: "No models match.";
+                            color: Palette.faint;
+                            font-size: 11px;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Card {
+        pad: 0;
+        if root.combos.length == 0 : EmptyState {
+            title: "No combos yet";
+            body: "Create one on the left, then request its name like any model id.";
+        }
+        for combo[i] in root.combos : Rectangle {
+            height: 54px;
+            background: Palette.panel;
+            border-width: 1px;
+            border-color: Palette.line-soft;
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                cross-axis-alignment: center;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    alignment: center;
+                    Text { text: combo.name; color: Palette.text; font-size: 12px; }
+                    Text { text: combo.models; color: Palette.faint; font-size: 9px; font-family: Type.mono-family; overflow: elide; }
+                }
+                Badge { label: combo.strategy; }
+                Badge { label: "ctx " + combo.context; }
+                Badge { label: "out " + combo.output; }
+                Badge { label: "\{combo.count}"; }
+                UiButton { label: "Edit"; clicked => { root.edit(i); } }
+                UiButton { label: "Open"; clicked => { root.open(i); } }
+                UiButton { label: "Delete"; clicked => { root.delete(combo.name); } }
+            }
+        }
+    }
+}
+
+export component TokenView inherits VerticalLayout {
+    in property <bool> saver: true;
+    in property <bool> rea-patch: false;
+    in property <bool> prompt-patch: false;
+    in-out property <string> prompt-patch-text: "";
+    in-out property <bool> prompt-patch-dirty: false;
+    callback toggle-saver(bool);
+    callback toggle-rea(bool);
+    callback toggle-prompt-patch(bool);
+    callback save-prompt-patch(string);
+    spacing: Spacing.s6;
+    alignment: start;
+
+    PageHeader {
+        title: "Token";
+        subtitle: "Native, in-process request optimization. Applied automatically before every request leaves the gateway.";
+    }
+
+    Card {
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: Spacing.s4;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: "Token Saver"; color: Palette.text; font-size: Type.title; font-weight: Type.medium; }
+                Text { text: "Compress request context in-process before dispatch. Runs inside the gateway on the same request, after any responses-to-chat normalization, so every provider and both wire formats get the same compression with no extra network hop."; color: Palette.muted; font-size: Type.body; wrap: word-wrap; }
+            }
+            Toggle { checked: root.saver; toggled(v) => { root.toggle-saver(v); } }
+        }
+    }
+
+    Card {
+        VerticalLayout {
+            spacing: Spacing.s4;
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                spacing: Spacing.s4;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { text: "Prompt patcher"; color: Palette.text; font-size: Type.title; font-weight: Type.medium; }
+                    Text { text: "Prepend your own standing instruction to every request before dispatch. It runs first, ahead of compression, so it stays intact on the wire. Write it once, save it, and every message sent afterwards carries it."; color: Palette.muted; font-size: Type.body; wrap: word-wrap; }
+                }
+                Toggle { checked: root.prompt-patch; toggled(v) => { root.toggle-prompt-patch(v); } }
+            }
+            if root.prompt-patch : VerticalLayout {
+                spacing: Spacing.s3;
+                Rectangle {
+                    height: 132px;
+                    border-radius: Radius.sm;
+                    background: Palette.panel-2;
+                    border-width: 1px;
+                    border-color: patch-input.has-focus ? Palette.hover : Palette.line;
+                    patch-input := TextInput {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        height: parent.height - 16px;
+                        text: root.prompt-patch-text;
+                        color: Palette.text;
+                        font-size: Type.body;
+                        wrap: word-wrap;
+                        edited => { root.prompt-patch-text = self.text; root.prompt-patch-dirty = true; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    UiButton { label: "Save"; primary: true; clicked => { root.save-prompt-patch(root.prompt-patch-text); } }
+                }
+            }
+        }
+    }
+
+    Card {
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: Spacing.s4;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: "RE Patch"; color: Palette.text; font-size: Type.title; font-weight: Type.medium; }
+                Text { text: "Replace the built-in security-policy paragraphs with reverse-engineering guidance and inject it into requests that carry none. Meant for lawful analysis of software you own or are authorized to examine."; color: Palette.muted; font-size: Type.body; wrap: word-wrap; }
+            }
+            Toggle { checked: root.rea-patch; toggled(v) => { root.toggle-rea(v); } }
+        }
+    }
+}
+
+export component DonateView inherits VerticalLayout {
+    in property <[int]> presets: [5, 10, 25, 50, 100];
+    in-out property <string> amount-text: "25";
+    in-out property <string> name: "";
+    in-out property <string> message: "";
+    in property <string> status: "";
+    in property <string> copy-paste: "";
+    in property <image> qr;
+    in property <bool> paid: false;
+    in property <bool> has-charge: false;
+    in property <bool> success: false;
+    in property <bool> blocked: false;
+    in property <bool> busy: false;
+    in property <bool> enabled: false;
+    in property <string> stats: "";
+    callback create(string, string, string);
+    callback refresh();
+    callback clear();
+    callback repair();
+    callback copy(string);
+    spacing: Spacing.s6;
+    alignment: start;
+
+    // the button is inert while loading, while a charge is live, while the store
+    // is blocked, or when the build has no donations api configured.
+    private property <bool> can-generate: root.enabled && !root.busy && !root.has-charge && !root.blocked;
+
+    PageHeader {
+        title: "Donate";
+        subtitle: "Support Astral Hub development. Any amount helps.";
+    }
+
+    if root.stats != "" : Card {
+        SectionTitle { title: "Community"; }
+        Text {
+            text: root.stats;
+            color: Palette.text;
+            font-size: Type.body;
+            wrap: word-wrap;
+        }
+    }
+
+    Card {
+        SectionTitle { title: "Amount"; }
+        VerticalLayout {
+            spacing: Spacing.s4;
+            HorizontalLayout {
+                spacing: Spacing.s4;
+                for p[i] in root.presets : UiButton {
+                    label: "\{p}";
+                    clicked => { root.amount-text = "\{p}"; }
+                }
+            }
+            AmountField {
+                label: "Custom amount (BRL)";
+                value: root.amount-text;
+                filter-hint: "Min R$ 2.00 · Max R$ 2,000.00";
+                edited(t) => { root.amount-text = t; }
+            }
+        }
+    }
+
+    Card {
+        SectionTitle { title: "Identification"; }
+        VerticalLayout {
+            spacing: Spacing.s4;
+            Field { label: "Name"; value: root.name; edited(t) => { root.name = t; } }
+            Field { label: "Message (optional)"; value: root.message; edited(t) => { root.message = t; } }
+        }
+    }
+
+    if root.blocked : Card {
+        SectionTitle { title: "Payment Record"; }
+        VerticalLayout {
+            spacing: Spacing.s4;
+            Text {
+                text: "A saved payment record could not be read. New donations are paused to avoid a duplicate charge.";
+                color: Palette.text;
+                font-size: Type.body;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Spacing.s4;
+                UiButton { label: "Repair"; clicked => { root.repair(); } }
+            }
+        }
+    }
+
+    if root.success : Card {
+        SectionTitle { title: "Thank you!"; }
+        VerticalLayout {
+            spacing: Spacing.s4;
+            Text {
+                text: "Your donation was confirmed. Thank you for supporting Astral Hub.";
+                color: Palette.success;
+                font-size: Type.body;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.has-charge : Card {
+        SectionTitle { title: "Pay with Pix"; }
+        VerticalLayout {
+            spacing: Spacing.s4;
+            if root.qr.width > 0 : Image {
+                source: root.qr;
+                width: 200px;
+                height: 200px;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 64px;
+                background: Palette.panel-2;
+                border-width: 1px;
+                border-color: Palette.line;
+                border-radius: Radius.sm;
+                Text {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    text: root.copy-paste;
+                    color: Palette.text;
+                    font-size: Type.body;
+                    font-family: Type.mono-family;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                spacing: Spacing.s4;
+                UiButton { label: "Copy Pix"; clicked => { root.copy(root.copy-paste); } }
+                UiButton { label: "Refresh"; clicked => { root.refresh(); } }
+                UiButton { label: "Cancel"; clicked => { root.clear(); } }
+            }
+            Text {
+                text: root.status;
+                color: Palette.accent;
+                font-size: Type.body;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // botão principal grande, centralizado abaixo de todos os cards.
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 280px;
+                height: 56px;
+                border-radius: Radius.md;
+                background: root.can-generate ? Palette.accent : Palette.line;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: Spacing.s3;
+                    Text {
+                        text: "Generate Pix";
+                        color: root.can-generate ? Palette.black : Palette.muted;
+                        font-size: Type.title;
+                        font-weight: Type.semibold;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    mouse-cursor: root.can-generate ? pointer : default;
+                    clicked => {
+                        if (root.can-generate) {
+                            root.create(root.amount-text, root.name, root.message);
+                        }
+                    }
+                }
+            }
+        }
+        Text { text: "ZPay — Safe and Reliable"; color: Palette.muted; font-size: 11px; horizontal-alignment: center; }
+        Text { text: "https://zpaysolution.com"; color: Palette.faint; font-size: 10px; font-family: Type.mono-family; horizontal-alignment: center; }
+    }
+}

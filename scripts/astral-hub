@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# Astral Hub - starts daemon, WARP, Bun bridge and the desktop interface.
+# Usage: astral-hub [--no-ui] [--stop-daemon] [--restart] [--status] [--stop]
+set -uo pipefail
+
+umask 077
+
+SELF="${BASH_SOURCE[0]}"
+while [[ -L "$SELF" ]]; do
+  TARGET="$(readlink "$SELF")"
+  [[ "$TARGET" = /* ]] || TARGET="$(dirname "$SELF")/$TARGET"
+  SELF="$TARGET"
+done
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SELF")" && pwd -P)"
+ROOT="${ASTRAL_HUB_ROOT:-$(cd -- "$SCRIPT_DIR/.." && pwd -P)}"
+BIND="${ASTRAL_HUB_BIND:-127.0.0.1:4319}"
+PORT="${BIND##*:}"
+URL="${ASTRAL_HUB_URL:-http://127.0.0.1:${PORT}}"
+CONFIG="${ASTRAL_CONFIG:-$ROOT/data/config.json}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/astral-hub-${UID}"
+RUN_DIR="$ROOT/data/run"
+LOG_DIR="$ROOT/data/logs"
+PID_FILE="$RUN_DIR/astral-hub.pid"
+LOG="$LOG_DIR/astral-hub.log"
+# prefer the packaged build when present so the launcher runs the installed exe.
+if [[ -x "$ROOT/dist/linux-standard/AstralHub" ]]; then
+  HUB_BIN="$ROOT/dist/linux-standard/AstralHub"
+else
+  HUB_BIN="$ROOT/target/release/astral-hub"
+fi
+NO_UI="${ASTRAL_HUB_NO_UI:-0}"
+STOP_WITH_UI="${ASTRAL_HUB_STOP_WITH_UI:-0}"
+RESTART=0
+ACTION="start"
+
+if [[ -t 1 ]]; then
+  C_RESET=$'\033[0m'; C_BLUE=$'\033[1;34m'; C_GREEN=$'\033[1;32m'; C_YELLOW=$'\033[1;33m'; C_RED=$'\033[1;31m'
+else
+  C_RESET=""; C_BLUE=""; C_GREEN=""; C_YELLOW=""; C_RED=""
+fi
+
+say()  { printf '%s[astral]%s %s\n' "$C_BLUE" "$C_RESET" "$*"; }
+ok()   { printf '%s[ ok ]%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
+warn() { printf '%s[warn]%s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
+
+notify() {
+  local urgency="${1:-normal}" title="$2" body="$3"
+  command -v notify-send >/dev/null 2>&1 &&
+    notify-send -a "Astral Hub" -u "$urgency" "$title" "$body" >/dev/null 2>&1 || true
+}
+
+die() {
+  printf '%s[error]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
+  notify critical "Astral Hub could not start" "$*"
+  exit 1
+}
+
+# A .desktop launch has no terminal, so every failure has to reach the user
+# through a notification and a log file.
+err_log() {
+  local file="$LOG_DIR/launcher.log"
+  mkdir -p "$LOG_DIR" && chmod 700 "$LOG_DIR" 2>/dev/null
+  printf '[%s] %s\n' "$(date '+%F %T')" "$*" >>"$file" 2>/dev/null
+}
+
+set -o errtrace
+trap 'err_log "line $LINENO failed: $BASH_COMMAND"' ERR
+
+usage() {
+  cat <<EOF
+Astral Hub - full launcher
+
+Usage:
+  astral-hub                 start WARP + daemon + bridge + interface
+  astral-hub --no-ui         start the server only (no interface)
+  astral-hub --restart       restart the daemon, then open the interface
+  astral-hub --stop-daemon   stop the daemon (WARP egress keeps running)
+  astral-hub --status        show daemon, bridge, WARP and interface state
+  astral-hub --stop          stop the daemon (WARP egress keeps running)
+
+Environment:
+  ASTRAL_HUB_ROOT            project root (normally auto-detected)
+  ASTRAL_HUB_NO_UI=1         same as --no-ui
+  ASTRAL_HUB_SKIP_WARP=1     do not start WARP egress
+  ASTRAL_HUB_SOFTWARE=1      force the software Slint renderer
+  ASTRAL_HUB_STOP_WITH_UI=1  stop the daemon when the interface closes
+  ASTRAL_HUB_BIND            gateway address (default 127.0.0.1:4319)
+
+The linux build is packaged by: scripts/build.sh --os linux
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --no-ui) NO_UI=1 ;;
+    --restart) RESTART=1 ;;
+    --stop-daemon) ACTION="stop" ;;
+    --status) ACTION="status" ;;
+    --stop) ACTION="stop" ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown argument: $arg (use --help)" ;;
+  esac
+done
+
+health_body() {
+  local args=(-fsS --max-time 2)
+  if [[ -n "${ASTRAL_HUB_KEY:-}" ]]; then
+    args+=(-H "Authorization: Bearer $ASTRAL_HUB_KEY")
+  fi
+  curl "${args[@]}" "$URL/health" 2>/dev/null || true
+}
+
+is_up() {
+  local body
+  body="$(health_body)"
+  [[ "$body" == *'"status":"ok"'* || "$body" == *'"ready":true'* ]]
+}
+
+bridge_up() {
+  local body
+  body="$(health_body)"
+  [[ "$body" == *'"up":true'* ]]
+}
+
+wait_health() {
+  local deadline=$((SECONDS + $1))
+  while (( SECONDS < deadline )); do
+    if is_up; then return 0; fi
+    sleep 0.25
+  done
+  return 1
+}
+
+wait_tcp() {
+  local port="$1" seconds="$2" i
+  for ((i = 0; i < seconds * 4; i++)); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      exec 3>&- 3<&-
+      return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+
+pid_of_daemon() {
+  [[ -f "$PID_FILE" ]] && cat "$PID_FILE" 2>/dev/null || true
+}
+
+# whether the running daemon owns a window (was started with --ui).
+daemon_has_ui() {
+  local pid args
+  pid="$(pid_of_daemon)"
+  [[ -z "$pid" ]] && pid="$(discover_daemon_pid || true)"
+  [[ -n "$pid" ]] || return 1
+  args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+  [[ "$args" == *" --ui"* ]]
+}
+
+discover_daemon_pid() {
+  local candidates candidate args cwd
+  mapfile -t candidates < <(pgrep -f -- 'AstralHub' 2>/dev/null || true)
+  for candidate in "${candidates[@]:-}"; do
+    [[ -n "$candidate" ]] || continue
+    args="$(ps -o args= -p "$candidate" 2>/dev/null || true)"
+    # match both the packaged exe (AstralHub) and the legacy script name.
+    if [[ "${args%% *}" != *"AstralHub" && "${args%% *}" != *"/astral-hub" && "${args%% *}" != "astral-hub" ]]; then
+      continue
+    fi
+    [[ "$args" == *" run "* ]] || continue
+    cwd="$(readlink -f "/proc/$candidate/cwd" 2>/dev/null || true)"
+    [[ "$cwd" == "$ROOT" || "$args" == *"$ROOT"* ]] || continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
+stop_daemon() {
+  local pid
+  pid="$(pid_of_daemon)"
+  if [[ -z "$pid" ]]; then
+    pid="$(discover_daemon_pid || true)"
+  fi
+  if [[ -z "$pid" ]]; then
+    if is_up; then
+      die "a daemon is running but its PID cannot be found; stop it manually (systemd?)"
+    fi
+    ok "daemon was already stopped"
+    return 0
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    rm -f "$PID_FILE"
+    ok "stale PID file removed"
+    return 0
+  fi
+  say "stopping daemon (PID $pid)..."
+  kill -TERM "$pid" 2>/dev/null || true
+  for _ in $(seq 1 40); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    warn "daemon did not exit in 10s; sending SIGKILL"
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE"
+  ok "daemon stopped"
+}
+
+start_warp() {
+  # the native engine registers devices and opens the per-instance connect
+  # proxies inside the daemon; nothing external to start here.
+  if [[ "${ASTRAL_HUB_SKIP_WARP:-0}" == "1" ]]; then
+    warn "WARP skipped because ASTRAL_HUB_SKIP_WARP=1"
+  fi
+}
+
+hui_running() {
+  pgrep -f -- "astral-hub" >/dev/null 2>&1
+}
+
+status_cmd() {
+  say "root: $ROOT"
+  if is_up; then
+    ok "daemon: $URL"
+    if bridge_up; then ok "Bun bridge: active"; else warn "Bun bridge: inactive"; fi
+    if command -v jq >/dev/null 2>&1; then
+      health_body | jq -c '{status,uptimeMs,bridge}' 2>/dev/null || true
+    fi
+  else
+    warn "daemon: stopped or not answering at $URL"
+  fi
+  if hui_running; then
+    say "desktop interface: running (tray icon available)"
+  else
+    say "desktop interface: stopped"
+  fi
+  is_up
+}
+
+# --- actions without the lock ---
+if [[ "$ACTION" == "status" ]]; then
+  status_cmd
+  exit $?
+fi
+
+mkdir -p "$RUN_DIR" "$LOG_DIR"
+chmod 700 "$RUN_DIR" "$LOG_DIR"
+
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$STATE_DIR.lock"
+  if ! flock -n 9; then
+    warn "another Astral Hub launch is already in progress"
+    if [[ "$NO_UI" != "1" ]] && hui_running; then
+      ok "interface is already running; use the tray icon"
+    else
+      notify normal "Astral Hub" "A launch is already in progress."
+    fi
+    exit 0
+  fi
+fi
+
+if [[ "$ACTION" == "stop" ]]; then
+  stop_daemon
+  exit 0
+fi
+
+# --- preconditions ---
+[[ -f "$CONFIG" ]] || die "missing config: $CONFIG (run the AppImage once, or scripts/build.sh --os linux)"
+[[ -x "$HUB_BIN" ]] || die "release astral-hub missing (run scripts/build.sh --os linux)"
+command -v curl >/dev/null 2>&1 || die "curl is required"
+
+if (( RESTART )); then
+  if is_up; then stop_daemon; else ok "daemon was already stopped"; fi
+fi
+
+start_warp
+
+# one binary owns the daemon, the Bun bridge and (optionally) the window.
+UI_ARGS=()
+if [[ "$NO_UI" != "1" ]]; then
+  if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    warn "no graphical session; starting headless"
+  else
+    UI_ARGS=(--ui)
+  fi
+fi
+[[ "${ASTRAL_HUB_SOFTWARE:-0}" == "1" ]] && export SLINT_BACKEND=winit-software
+
+if is_up; then
+  if [[ -z "$(pid_of_daemon)" ]]; then
+    pid="$(discover_daemon_pid || true)"
+    [[ -n "$pid" ]] && echo "$pid" >"$PID_FILE"
+  fi
+  # a headless daemon cannot show the window the shortcut expects: restart it
+  # with the interface so clicking the launcher opens the app.
+  if [[ "$NO_UI" != "1" && ${#UI_ARGS[@]} -gt 0 ]] && ! daemon_has_ui; then
+    say "daemon is running headless; restarting with the interface"
+    stop_daemon
+  else
+    ok "daemon already running at $URL"
+    exit 0
+  fi
+fi
+
+say "starting daemon, Bun bridge and interface..."
+if command -v setsid >/dev/null 2>&1; then
+  nohup setsid "$HUB_BIN" --config "$CONFIG" --root "$ROOT" run --bind "$BIND" --bridge "${UI_ARGS[@]}" >>"$LOG" 2>&1 < /dev/null 9>&- &
+else
+  nohup "$HUB_BIN" --config "$CONFIG" --root "$ROOT" run --bind "$BIND" --bridge "${UI_ARGS[@]}" >>"$LOG" 2>&1 < /dev/null 9>&- &
+fi
+echo $! >"$PID_FILE"
+exec 9>&- 2>/dev/null || true
+
+if ! wait_health 45; then
+  tail -n 20 "$LOG" >&2 || true
+  die "daemon was not healthy after 45s (log: $LOG)"
+fi
+# setsid may fork, so record the real daemon pid discovered from the process table.
+real_pid="$(discover_daemon_pid || true)"
+[[ -n "$real_pid" ]] && echo "$real_pid" >"$PID_FILE"
+ok "daemon running at $URL"
+
+if ! bridge_up; then
+  warn "Bun bridge is not active yet (log: $LOG)"
+fi
+
+if [[ "$NO_UI" == "1" ]] || [[ ${#UI_ARGS[@]} -eq 0 ]]; then
+  ok "server is up; interface not opened"
+  exit 0
+fi
+
+ok "interface opened; closing it stops the daemon (log: $LOG)"
+exit 0

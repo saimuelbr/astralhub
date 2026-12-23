@@ -1,0 +1,29 @@
+[package]
+name = "astral-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+autobins = false
+
+[lib]
+name = "astral_desktop"
+path = "src/lib.rs"
+
+[dependencies]
+slint = { version = "1.19.1", features = ["unstable-fontique-012"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+tokio = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+anyhow.workspace = true
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+slint-build = "1.19.1"

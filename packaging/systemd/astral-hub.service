@@ -1,0 +1,22 @@
+[Unit]
+Description=Astral Hub gateway (Rust)
+Documentation=file://%h/astral-hub/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/astral-hub
+ExecStart=%h/astral-hub/target/release/astrald --config %h/astral-hub/data/config.json --root %h/astral-hub run --bind 127.0.0.1:4319 --bridge
+Environment=RUST_LOG=astrald=info,astral_warp=info,astral_egress=info
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/astral-hub/data
+
+[Install]
+WantedBy=default.target

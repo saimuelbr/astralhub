@@ -1,0 +1,9 @@
+[package]
+name = "astral-installer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+slint = { version = "1.19.1", features = ["unstable-fontique-012"] }

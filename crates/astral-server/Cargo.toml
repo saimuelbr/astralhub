@@ -1,0 +1,31 @@
+[package]
+name = "astral-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+astral-core = { path = "../astral-core" }
+astral-store = { path = "../astral-store" }
+astral-egress = { path = "../astral-egress" }
+astral-runtime = { path = "../astral-runtime" }
+astral-providers = { path = "../astral-providers" }
+astral-warp = { path = "../astral-warp" }
+tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+hex.workspace = true
+sha2.workspace = true
+url.workspace = true
+lean-ctx-proxy.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

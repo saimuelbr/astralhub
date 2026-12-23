@@ -1,0 +1,260 @@
+name: Release Builds
+
+# Two standard x86-64 builds, produced in parallel:
+#   AstralHub-v<version>.AppImage   (linux)
+#   AstralHub-v<version>.exe        (windows, self-extracting installer)
+# No CPU-specific presets. The donations worker URL comes from the repository
+# variable ASTRAL_DONATIONS_API_URL and is baked in at compile time.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0)'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ── build matrices (linux + windows in parallel) ───────────────────────────
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-latest
+          - os: windows
+            runner: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # The pinned toolchain in rust-toolchain.toml (1.100.0) is honoured automatically.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.6
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
+
+      - name: Install Bun (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          curl -fsSL https://bun.sh/install | bash
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: Install Bun (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm bun.sh/install.ps1 | iex
+          "$env:USERPROFILE\.bun\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
+
+      - name: Locate resource compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidates = @()
+          foreach ($c in @("llvm-rc", "windres")) {
+            $cmd = Get-Command $c -ErrorAction SilentlyContinue
+            if ($cmd) { $candidates += $cmd.Source }
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vsInstall = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vsInstall) {
+              $rcExe = Get-ChildItem -Path $vsInstall -Recurse -Filter "rc.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "Windows Kits" } | Select-Object -First 1 -ExpandProperty FullName
+              if ($rcExe) { $candidates += $rcExe }
+            }
+          }
+          if ($candidates.Count -gt 0) {
+            "RC=$($candidates[0])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+            Write-Host "RC=$($candidates[0])"
+            $candidates | ForEach-Object { Write-Host " candidate: $_" }
+          } else {
+            Write-Host "::warning::no resource compiler found (llvm-rc/windres/rc); the exe will be built without the app icon"
+          }
+
+      - name: System deps (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libxkbcommon-dev libfontconfig1-dev libfreetype6-dev \
+            libwayland-dev pkg-config file fuse \
+            librsvg2-bin imagemagick
+          # make-appimage.sh writes its workdir here.
+          sudo mkdir -p /tmp/opencode && sudo chmod 777 /tmp/opencode
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$GITHUB_REF_NAME"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # ── Linux: single-file AppImage ────────────────────────────────────────
+      - name: Build Linux (AppImage)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          ASTRAL_DONATIONS_API_URL: ${{ vars.ASTRAL_DONATIONS_API_URL }}
+        run: |
+          set -euo pipefail
+
+          # appimagetool, run without FUSE.
+          APPIMAGETOOL="$(command -v appimagetool || true)"
+          if [ -z "$APPIMAGETOOL" ]; then
+            TOOLDIR="$RUNNER_TEMP/appimage"
+            mkdir -p "$TOOLDIR"
+            curl -fsSL -o "$TOOLDIR/appimagetool" \
+              https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            chmod +x "$TOOLDIR/appimagetool"
+            APPIMAGETOOL="$TOOLDIR/appimagetool"
+          fi
+          export APPIMAGETOOL
+          export APPIMAGE_EXTRACT_AND_RUN=1
+
+          if [ -x "$HOME/.bun/bin/bun" ]; then
+            export ASTRAL_EMBED_BUN="$HOME/.bun/bin/bun"
+            export ASTRAL_EMBEDDED_BUN="$HOME/.bun/bin/bun"
+          fi
+
+          scripts/build-public.sh --os linux
+          ls -lh dist/linux-standard/
+
+          mkdir -p release-assets
+          cp dist/linux-standard/AstralHub.AppImage \
+            "release-assets/AstralHub-v${{ steps.ver.outputs.version }}.AppImage"
+          chmod +x "release-assets/AstralHub-v${{ steps.ver.outputs.version }}.AppImage"
+
+      # ── Windows: native build + self-extracting installer ──────────────────
+      - name: Build Windows (installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ASTRAL_DONATIONS_API_URL: ${{ vars.ASTRAL_DONATIONS_API_URL }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bun = Join-Path $env:USERPROFILE ".bun\bin\bun.exe"
+          if (Test-Path $bun) { $env:ASTRAL_EMBEDDED_BUN = $bun }
+
+          $target = "x86_64-pc-windows-msvc"
+          $release = "target/$target/release"
+
+          # app binary (embeds the Bun runtime when present)
+          cargo build --release --target $target -p astrald
+          if ($LASTEXITCODE -ne 0) { throw "astrald build failed" }
+
+          # installer gui, statically linked against the C runtime
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release --target $target -p astral-installer
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          Remove-Item Env:\RUSTFLAGS
+
+          # append payload + length + magic, matching scripts/make-installer.sh
+          $version = $env:VERSION
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $out = "release-assets/AstralHub-v${version}.exe"
+          $installer = [IO.File]::ReadAllBytes("$release/astral-installer.exe")
+          $payload   = [IO.File]::ReadAllBytes("$release/astral-hub.exe")
+          $stream = [IO.File]::Create($out)
+          try {
+            $stream.Write($installer, 0, $installer.Length)
+            $stream.Write($payload, 0, $payload.Length)
+            $len = [BitConverter]::GetBytes([UInt64]$payload.Length)
+            $stream.Write($len, 0, $len.Length)
+            $magic = [Text.Encoding]::ASCII.GetBytes("ASTRAHUBPKG00001")
+            $stream.Write($magic, 0, $magic.Length)
+          } finally {
+            $stream.Close()
+          }
+
+          Get-ChildItem release-assets/ | Format-Table Name, Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: astralhub-${{ matrix.os }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # ── publish the two artifacts to the GitHub Release ────────────────────────
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: astralhub-*
+          merge-multiple: true
+
+      - name: Show assets
+        run: ls -lh release-assets/
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Astral Hub ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
