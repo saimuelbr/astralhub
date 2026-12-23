@@ -41,6 +41,18 @@ The runtime is Rust — HTTP, configuration, account pool, and WARP routing live
 
 ---
 
+<details>
+<summary><h2>Why Rust and Slint?</h2></summary>
+
+Performance and efficiency were priorities from the beginning of Astral Hub. I wanted to build an application that delivers high performance while keeping resource consumption as low as possible, without compromising code quality or maintainability.
+
+Rust provides the performance, memory safety and control needed for the core, while Slint offers a lightweight native UI framework that aligns with these goals. Together, they provide a solid foundation for a stable, efficient and maintainable application.
+
+---
+</details>
+
+</details>
+
 ## Screenshots
 
 <table>
