@@ -20,7 +20,7 @@
 
 ---
 
-- Some Models: **DeepSeek V4.1 1214 Flash**, **Muse Ember 1.1**, Kimi K3.1 Pro and more.
+- Some Models: **DeepSeek V4.1 1214 Flash**, **Muse Ember 1.1**, **Kimi K3.1 Pro** and more.
 
 Astral Hub is a native AI gateway and desktop control panel. It routes requests from OpenAI-compatible clients to upstream providers, manages account pools with intelligent fallback and round-robin strategies, and enforces request-size limits through an adaptive payload guard.
 
